@@ -319,18 +319,20 @@ function renderSetup() {
 }
 
 // ---- 토론 목록 (왼쪽) ----
+// 아직 아무 말도 안 한 새 토론은 저장 전이라 목록에 없다. 맨 위에 자리만 보여 준다.
+const sessionItems = () => (state.sessions.some(s => s.id === state.currentId) ? state.sessions : [{ id: state.currentId, title: '' }, ...state.sessions]);
+
 function renderSessions() {
   const list = $('#sessionList');
   list.innerHTML = '';
-  // 아직 아무 말도 안 한 새 토론은 저장 전이라 목록에 없다. 맨 위에 자리만 보여 준다.
-  const items = state.sessions.some(s => s.id === state.currentId) ? state.sessions : [{ id: state.currentId, title: '' }, ...state.sessions];
+  const items = sessionItems();
   for (const s of items) {
     const li = document.createElement('li');
     if (s.id === state.currentId) li.className = 'current';
     const open = document.createElement('button');
     open.className = 'open'; open.type = 'button';
     open.textContent = s.title || L('untitled');
-    open.title = s.title || '';
+    open.title = [s.title, L('sessionKeys')].filter(Boolean).join('\n');
     open.onclick = () => { if (s.id !== state.currentId) post('/api/sessions/open', { id: s.id }).catch(err => notice(err.message, true)); };
     li.append(open);
     if (s.title) {
@@ -459,6 +461,20 @@ $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, t
 $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#stopBtn').onclick = () => post('/api/stop');
 $('#newSessionBtn').onclick = () => post('/api/reset').catch(err => notice(err.message, true));
+// 단축키: Alt+↑/↓ 위·아래 토론, Alt+1~9 그 번째 토론, Alt+N 새 토론
+document.addEventListener('keydown', e => {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || $('#setup').open) return;
+  const items = sessionItems();
+  const at = items.findIndex(s => s.id === state.currentId);
+  let target = null;
+  if (e.code === 'ArrowUp') target = items[at - 1];
+  else if (e.code === 'ArrowDown') target = items[at + 1];
+  else if (/^Digit[1-9]$/.test(e.code)) target = items[Number(e.code.slice(5)) - 1];
+  else if (e.code === 'KeyN') { e.preventDefault(); post('/api/reset').catch(() => {}); return; }
+  else return;
+  e.preventDefault();
+  if (target && target.id !== state.currentId && target.title) post('/api/sessions/open', { id: target.id }).catch(err => notice(err.message, true));
+});
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
 $('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
 // ---- 복사·이미지 ----
