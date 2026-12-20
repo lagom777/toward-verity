@@ -369,12 +369,16 @@ function addMessage(m) {
   }
   const text = document.createElement('div');
   text.className = 'text';
-  text.textContent = m.text;
+  // AI가 **별표 두 개**로 감싼 핵심 구절만 굵게 그린다 (다른 마크다운은 글자 그대로).
+  m.text.split(/\*\*(.+?)\*\*/s).forEach((part, i) => {
+    if (!part) return;
+    if (i % 2) { const b = document.createElement('strong'); b.textContent = part; text.append(b); } else text.append(part);
+  });
   body.appendChild(text);
   el.appendChild(body);
   const copy = document.createElement('button');
   copy.className = 'copy'; copy.type = 'button'; copy.textContent = '⧉'; copy.title = L('copyOne');
-  copy.onclick = () => navigator.clipboard?.writeText(m.text).then(() => flash(copy, '✓'));
+  copy.onclick = () => navigator.clipboard?.writeText(plain(m.text)).then(() => flash(copy, '✓'));
   el.appendChild(copy);
   log.appendChild(el);
   log.scrollTop = log.scrollHeight;
@@ -416,10 +420,10 @@ es.addEventListener('hello', e => {
 });
 es.addEventListener('message', e => { const m = JSON.parse(e.data); state.messages.push(m); addMessage(m); });
 es.addEventListener('typing', e => {
-  const { agentId } = JSON.parse(e.data);
-  const a = agentId && agentById(agentId);
-  $('#typing').hidden = !a;
-  if (a) $('#typing').textContent = L('thinking', { name: a.name });
+  // 첫 답은 여러 명이 동시에 생각한다.
+  const names = (JSON.parse(e.data).agentIds || []).map(id => agentById(id)?.name).filter(Boolean);
+  $('#typing').hidden = !names.length;
+  if (names.length) $('#typing').textContent = L('thinking', { name: names.join(', ') });
 });
 es.addEventListener('busy', e => setBusy(JSON.parse(e.data).busy));
 es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(L('pass', { name: a.name })); });
@@ -459,12 +463,13 @@ $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) })
 $('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
 // ---- 복사·이미지 ----
 function flash(btn, text) { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 900); }
+const plain = s => s.replace(/\*\*(.+?)\*\*/gs, '$1');
 const asMarkdown = () => [`# ${L('title')}`, '', ...state.messages.map(m => `**${m.role === 'user' ? L('me') : m.name}**: ${m.text}\n`)].join('\n');
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
 $('#copyBtn').onclick = () => {
   if (!state.messages.length) return notice(L('nothingYet'));
-  navigator.clipboard?.writeText(state.messages.map(m => `${m.role === 'user' ? L('me') : m.name}: ${m.text}`).join('\n\n'))
+  navigator.clipboard?.writeText(state.messages.map(m => `${m.role === 'user' ? L('me') : m.name}: ${plain(m.text)}`).join('\n\n'))
     .then(() => flash($('#copyBtn'), L('copied'))).catch(err => notice(err.message, true));
 };
 

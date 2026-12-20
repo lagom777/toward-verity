@@ -13,7 +13,8 @@ export function buildPrompt({ agent, agents, messages, task, historyLimit = 24, 
     `You are ${agent.name}, one participant in a roundtable discussion called "${L.title}". Participants: the user (a human)${others ? ', ' + others : ''}.`,
     'Rules:',
     `- Reply in ${L.langPrompt}. If the user writes in a different language, reply in the user's language instead. ${L.style}`,
-    '- Only the core point: 1-3 sentences. No greetings, preamble, summaries, lists or markdown.',
+    '- Only the core point: 1-3 sentences. No greetings, preamble, summaries or lists.',
+    '- Put **double asterisks** around the one phrase that carries your point (one, at most two, per reply; a few words, not a whole sentence). No other markdown.',
     "- Don't repeat what others said. If you agree, add a new reason briefly; if you disagree, push back clearly.",
     '- Sometimes (not every time) ask one sharp question to another participant or to the user.',
     `- If you have nothing to add, write exactly ${PASS} and nothing else.`,
@@ -96,7 +97,7 @@ export class Roundtable extends EventEmitter {
     return msg;
   }
 
-  /** 사용자가 말함 → 모두 한 번씩 답하고, 이어서 서로 몇 번 주고받는다. */
+  /** 사용자가 말함 → 모두 동시에 한 번씩 답하고, 이어서 서로 몇 번 주고받는다. */
   userSays(text) {
     this.stop({ silent: true });
     this.clearIdle();
@@ -104,7 +105,8 @@ export class Roundtable extends EventEmitter {
     this.failed = new Set();
     this.addMessage({ role: 'user', text });
     const order = shuffle(this.activeAgents());
-    this.queue = order.map(a => ({ agentId: a.id, task: 'answer' }));
+    // 첫 답은 모두 동시에 생각한다. 서로의 답을 보기 전에 각자 생각을 내고, 그다음에 차례로 토의한다.
+    this.queue = [{ parallel: order.map(a => ({ agentId: a.id, task: 'answer' })) }];
     this.queue.push(...this.planFollowUps(order));
     this.pump();
   }
@@ -142,36 +144,47 @@ export class Roundtable extends EventEmitter {
     const gen = this.generation;
     this.emit('busy', true);
     while (this.queue.length && gen === this.generation) {
-      const turn = this.queue.shift();
-      const agent = this.agents.find(a => a.id === turn.agentId);
-      if (!agent || !this.activeAgents().includes(agent)) continue;
-      // 이번 차례에 이미 실패한 AI는 다시 부르지 않는다.
-      if (this.failed?.has(agent.id)) continue;
-      const prompt = buildPrompt({ agent, agents: this.activeAgents(), messages: this.messages, task: turn.task, historyLimit: this.historyLimit, lang: this.lang });
-      this.emit('typing', agent.id);
-      const job = runAgent(agent, prompt, { timeoutSec: this.timeoutSec, lang: this.lang });
-      this.current = job;
-      try {
-        const raw = await job.promise;
-        if (gen !== this.generation) break;
-        const text = cleanReply(raw, agent);
-        if (!text || text.includes(PASS)) { this.emit('pass', agent.id); continue; }
-        this.addMessage({ role: 'agent', agentId: agent.id, name: agent.name, color: agent.color, text, kind: turn.task });
-      } catch (e) {
-        if (gen !== this.generation) break;
-        this.failed?.add(agent.id);
-        if (isAuthError(e.message)) {
-          // 참가자는 프로그램을 물려받으므로, 로그인 표시는 프로그램에 단다 (같은 프로그램 참가자 모두 빠짐).
-          const target = agent.programId ? Object.getPrototypeOf(agent) : agent;
-          target.auth = 'needs-login';
-          this.emit('agents');
-          this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'needLogin', { name: agent.name }), needsLogin: true });
-        } else {
-          this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'skipAgent', { msg: e.message, name: agent.name }) });
+      // 차례 하나는 한 명이거나, 동시에 말하는 여러 명(parallel)이다.
+      const item = this.queue.shift();
+      const turns = (item.parallel || [item])
+        .map(turn => ({ turn, agent: this.agents.find(a => a.id === turn.agentId) }))
+        // 꺼졌거나, 이번 차례에 이미 실패한 AI는 부르지 않는다.
+        .filter(({ agent }) => agent && this.activeAgents().includes(agent) && !this.failed?.has(agent.id));
+      if (!turns.length) continue;
+      // 동시에 말하는 AI는 모두 같은 대화를 보고 답한다 (서로의 답은 못 본다).
+      const seen = [...this.messages];
+      const thinking = new Set(turns.map(x => x.agent.id));
+      const jobs = turns.map(({ turn, agent }) => {
+        const prompt = buildPrompt({ agent, agents: this.activeAgents(), messages: seen, task: turn.task, historyLimit: this.historyLimit, lang: this.lang });
+        return { turn, agent, job: runAgent(agent, prompt, { timeoutSec: this.timeoutSec, lang: this.lang }) };
+      });
+      this.current = { cancel() { for (const j of jobs) j.job.cancel(); } };
+      this.emit('typing', [...thinking]);
+      await Promise.all(jobs.map(async ({ turn, agent, job }) => {
+        try {
+          const raw = await job.promise;
+          if (gen !== this.generation) return;
+          const text = cleanReply(raw, agent);
+          if (!text || text.includes(PASS)) { this.emit('pass', agent.id); return; }
+          this.addMessage({ role: 'agent', agentId: agent.id, name: agent.name, color: agent.color, text, kind: turn.task });
+        } catch (e) {
+          if (gen !== this.generation) return;
+          this.failed?.add(agent.id);
+          if (isAuthError(e.message)) {
+            // 참가자는 프로그램을 물려받으므로, 로그인 표시는 프로그램에 단다 (같은 프로그램 참가자 모두 빠짐).
+            const target = agent.programId ? Object.getPrototypeOf(agent) : agent;
+            target.auth = 'needs-login';
+            this.emit('agents');
+            this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'needLogin', { name: agent.name }), needsLogin: true });
+          } else {
+            this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'skipAgent', { msg: e.message, name: agent.name }) });
+          }
+        } finally {
+          if (gen === this.generation) { thinking.delete(agent.id); this.emit('typing', [...thinking]); }
         }
-      } finally {
-        if (gen === this.generation) { this.current = null; this.emit('typing', null); }
-      }
+      }));
+      if (gen !== this.generation) break;
+      this.current = null;
     }
     // stop() 뒤에 새 토론이 이미 시작됐다면 그쪽 상태를 건드리지 않는다.
     if (gen !== this.generation) return;
@@ -202,7 +215,7 @@ export class Roundtable extends EventEmitter {
     if (this.current) this.current.cancel();
     this.current = null;
     this.running = false;
-    if (!silent) { this.emit('typing', null); this.emit('busy', false); }
+    if (!silent) { this.emit('typing', []); this.emit('busy', false); }
   }
 
   reset() {

@@ -56,9 +56,14 @@ function waitIdle(t) { return new Promise(r => { const h = b => { if (!b) { t.of
 
 test('질문 하나에 모두 답하고, 이어서 서로 반응한다', async () => {
   const t = new Roundtable({ agents: mocks(), followUps: 2 });
+  const typing = [];
+  t.on('typing', ids => typing.push(ids.length));
   const done = waitIdle(t);
   t.userSays('진리가 뭘까?');
   await done;
+  // 첫 답은 셋이 동시에 생각하고(3→2→1→0), 그 뒤 반응은 한 명씩
+  assert.deepEqual(typing.slice(0, 4), [3, 2, 1, 0]);
+  assert.ok(typing.slice(4).every(n => n <= 1));
   const answers = t.messages.filter(m => m.kind === 'answer');
   assert.equal(answers.length, 3);
   assert.equal(new Set(answers.map(m => m.agentId)).size, 3);

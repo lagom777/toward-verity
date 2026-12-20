@@ -95,7 +95,7 @@ export async function startServer({ port, mock = false, log = console.log, sessi
     table.messages = s ? [...s.messages] : [];
     broadcast('session', { ...sessionState(), messages: table.messages });
   }
-  table.on('typing', id => broadcast('typing', { agentId: id }));
+  table.on('typing', ids => broadcast('typing', { agentIds: ids }));
   table.on('busy', b => broadcast('busy', { busy: b }));
   table.on('pass', id => broadcast('pass', { agentId: id }));
   table.on('agentError', e => broadcast('agent-error', e));
