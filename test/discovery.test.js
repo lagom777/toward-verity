@@ -52,21 +52,21 @@ test('로그인 셸에서 command -v로 위치를 읽어 온다 (nvm처럼 앱 P
   }
 });
 
-test('제미나이는 기본으로 켜져 있고, 사용자 설정은 바꾼 값만 덮어쓴다', () => {
+test('안티그래비티는 기본으로 켜져 있고, 사용자 설정은 바꾼 값만 덮어쓴다', () => {
   let cfg = loadConfig();
-  assert.notEqual(cfg.agents.find(a => a.id === 'gemini').enabled, false);
+  assert.notEqual(cfg.agents.find(a => a.id === 'antigravity').enabled, false);
   ensureUserConfig();
-  updateUserAgent('gemini', { enabled: false });
+  updateUserAgent('antigravity', { enabled: false });
   updateUserAgent('muse', { cmd: '/opt/muse/bin/muse' });
   cfg = loadConfig();
-  assert.equal(cfg.agents.find(a => a.id === 'gemini').enabled, false);
+  assert.equal(cfg.agents.find(a => a.id === 'antigravity').enabled, false);
   const muse = cfg.agents.find(a => a.id === 'muse');
   assert.equal(muse.cmd, '/opt/muse/bin/muse');
   assert.deepEqual(muse.args.slice(0, 1), ['exec']);           // 나머지는 기본값 그대로
-  updateUserAgent('gemini', { enabled: undefined });           // 다시 켜기
-  assert.notEqual(loadConfig().agents.find(a => a.id === 'gemini').enabled, false);
+  updateUserAgent('antigravity', { enabled: undefined });           // 다시 켜기
+  assert.notEqual(loadConfig().agents.find(a => a.id === 'antigravity').enabled, false);
   const saved = JSON.parse(readFileSync(path.join(process.env.VERITY_HOME, 'agents.json'), 'utf8'));
-  assert.equal(saved.agents.find(a => a.id === 'gemini').enabled, undefined);
+  assert.equal(saved.agents.find(a => a.id === 'antigravity').enabled, undefined);
   // 기본값이 꺼짐인 코덱스는 true를 적어야 켜진다 (값을 지우기만 하면 기본값 false가 남는다).
   assert.equal(loadConfig().agents.find(a => a.id === 'codex').enabled, false);
   updateUserAgent('codex', { enabled: true });
