@@ -3,7 +3,7 @@ import { STRINGS, LANGS, t } from './i18n.js';
 const $ = s => document.querySelector(s);
 if (/Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform)) document.body.classList.add('electron-mac');
 const log = $('#log');
-const state = { programs: [], participants: [], messages: [], busy: false, configFile: '', shownSetup: false, lang: 'ko', whichCmd: 'which' };
+const state = { sessions: [], currentId: '', programs: [], participants: [], messages: [], busy: false, configFile: '', shownSetup: false, lang: 'ko', whichCmd: 'which' };
 const L = (key, vars) => t(state.lang, key, vars);
 
 // 화면 고정 문구를 고른 언어로 바꾼다.
@@ -318,6 +318,38 @@ function renderSetup() {
   $('#configFile').textContent = state.configFile ? `${L('configLabel')}: ${state.configFile}` : '';
 }
 
+// ---- 토론 목록 (왼쪽) ----
+function renderSessions() {
+  const list = $('#sessionList');
+  list.innerHTML = '';
+  // 아직 아무 말도 안 한 새 토론은 저장 전이라 목록에 없다. 맨 위에 자리만 보여 준다.
+  const items = state.sessions.some(s => s.id === state.currentId) ? state.sessions : [{ id: state.currentId, title: '' }, ...state.sessions];
+  for (const s of items) {
+    const li = document.createElement('li');
+    if (s.id === state.currentId) li.className = 'current';
+    const open = document.createElement('button');
+    open.className = 'open'; open.type = 'button';
+    open.textContent = s.title || L('untitled');
+    open.title = s.title || '';
+    open.onclick = () => { if (s.id !== state.currentId) post('/api/sessions/open', { id: s.id }).catch(err => notice(err.message, true)); };
+    li.append(open);
+    if (s.title) {
+      const del = document.createElement('button');
+      del.className = 'del'; del.type = 'button'; del.textContent = '×'; del.title = L('deleteSession');
+      del.onclick = () => { if (confirm(L('deleteConfirm', { title: s.title }))) post('/api/sessions/delete', { id: s.id }).catch(err => notice(err.message, true)); };
+      li.append(del);
+    }
+    list.append(li);
+  }
+}
+
+function showMessages(messages) {
+  log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
+  $('#empty').hidden = messages.length > 0;
+  state.messages = [];
+  messages.forEach(m => { state.messages.push(m); addMessage(m); });
+}
+
 function addMessage(m) {
   $('#empty').hidden = true;
   const el = document.createElement('div');
@@ -366,10 +398,9 @@ es.addEventListener('hello', e => {
   applyStatic();
   state.programs = d.programs;
   state.participants = d.participants;
-  log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
-  $('#empty').hidden = d.messages.length > 0;
-  d.messages.forEach(addMessage);
-  state.messages = d.messages;
+  state.sessions = d.sessions || []; state.currentId = d.currentId || '';
+  showMessages(d.messages);
+  renderSessions();
   $('#mode').hidden = !d.mock;
   $('#idleSel').value = String(d.idleQuestionSec || 0);
   $('#opposeChk').checked = Boolean(d.oppose);
@@ -390,7 +421,9 @@ es.addEventListener('busy', e => setBusy(JSON.parse(e.data).busy));
 es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(L('pass', { name: a.name })); });
 es.addEventListener('agent-error', e => { const d = JSON.parse(e.data); notice(d.message, true); });
 es.addEventListener('agents', e => { const d = JSON.parse(e.data); state.programs = d.programs; state.participants = d.participants; renderAgents(); });
-es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applyStatic(); renderAgents(); });
+es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applyStatic(); renderAgents(); renderSessions(); });
+es.addEventListener('sessions', e => { const d = JSON.parse(e.data); state.sessions = d.sessions; state.currentId = d.currentId; renderSessions(); });
+es.addEventListener('session', e => { const d = JSON.parse(e.data); state.sessions = d.sessions; state.currentId = d.currentId; showMessages(d.messages); renderSessions(); input.focus(); });
 es.addEventListener('checking', e => { state.checking = JSON.parse(e.data).on; renderSetup(); });
 es.addEventListener('config', e => { state.configFile = JSON.parse(e.data).configFile; renderSetup(); });
 es.addEventListener('idle', e => { $('#idleSel').value = String(JSON.parse(e.data).idleQuestionSec); });
@@ -417,7 +450,7 @@ $('#form').addEventListener('submit', async e => {
 $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#stopBtn').onclick = () => post('/api/stop');
-$('#resetBtn').onclick = () => { if (confirm(L('resetConfirm'))) post('/api/reset'); };
+$('#newSessionBtn').onclick = () => post('/api/reset').catch(err => notice(err.message, true));
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
 $('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
 $('#exportBtn').onclick = () => {

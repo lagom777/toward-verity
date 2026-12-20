@@ -7,6 +7,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <aside id="side" class="side">
+    <button id="newSessionBtn" class="ghost" data-i18n="newSession">+ 새 토론</button>
+    <ul id="sessionList" class="session-list" aria-label="토론 목록" data-i18n-aria="sessionsTitle"></ul>
+  </aside>
+  <div class="app">
   <header>
     <div class="title">
       <h1 data-i18n="title">진리가 뭘까</h1>
@@ -41,13 +46,13 @@
       <label class="idle" data-i18n-title="opposeTitle" title="한 명이 일부러 반대편에 서요"><input type="checkbox" id="opposeChk"> <span data-i18n="opposeLabel">반대 의견 넣기</span></label>
       <span class="spacer"></span>
       <button id="exportBtn" class="ghost" data-i18n="exportBtn">저장(.md)</button>
-      <button id="resetBtn" class="ghost" data-i18n="resetBtn">새 토론</button>
     </div>
     <form id="form">
       <textarea id="input" rows="1" data-i18n-placeholder="placeholder" placeholder="질문이나 생각을 던져 보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
       <button type="submit" id="sendBtn" data-i18n="sendBtn">보내기</button>
     </form>
   </footer>
+  </div>
   <dialog id="setup">
     <h2 data-i18n="setupTitle">AI 연결</h2>
     <p class="muted" data-i18n-html="setupIntro">진리가 뭘까는 API 키 없이, 이 컴퓨터에 설치하고 로그인해 둔 AI 프로그램(CLI)을 불러요. 터미널에서 설치하고 한 번 로그인한 뒤 <b>다시 찾기</b>를 누르세요.</p>

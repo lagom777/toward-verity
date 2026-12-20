@@ -1,7 +1,7 @@
 // 서버 전체 흐름: 가짜 AI로 띄워서 언어 바꾸기·참가자 추가/빼기/모델 바꾸기를 API로 확인
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -50,5 +50,47 @@ test('언어·참가자 API', async () => {
     // 가짜 AI는 모델을 못 고른다
     const bad = await post(srv.url, '/api/participants/model', { id: 'mock-a', model: 'x' });
     assert.ok(bad.error);
+  } finally { srv.close(); }
+});
+
+test('토론 세션: 주제별로 나뉘어 저장되고, 목록에서 오가고, 지울 수 있다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tv-sessions-'));
+  const wait = async (srv, ok) => { for (let i = 0; i < 100; i++) { const s = await firstEvent(srv.url); if (ok(s)) return s; await new Promise(r => setTimeout(r, 100)); } throw new Error('timeout'); };
+  let srv = await startServer({ port: 0, mock: true, log: () => {}, sessionsDir: dir });
+  let firstId;
+  try {
+    let s = await firstEvent(srv.url);
+    assert.deepEqual(s.sessions, []);                     // 빈 새 토론은 목록에 없다
+    firstId = s.currentId;
+    await post(srv.url, '/api/say', { text: '진리가 뭘까?' });
+    s = await wait(srv, x => !x.busy && x.messages.length >= 4);
+    assert.deepEqual(s.sessions.map(x => [x.id, x.title]), [[firstId, '진리가 뭘까?']]);
+
+    await post(srv.url, '/api/reset', {});                // 새 토론: 앞의 토론은 남는다
+    s = await firstEvent(srv.url);
+    assert.notEqual(s.currentId, firstId);
+    assert.deepEqual(s.messages, []);
+    assert.equal(s.sessions.length, 1);
+    await post(srv.url, '/api/say', { text: '거짓말은 항상 나빠?' });
+    s = await wait(srv, x => !x.busy && x.messages.length >= 4);
+    assert.deepEqual(s.sessions.map(x => x.title), ['거짓말은 항상 나빠?', '진리가 뭘까?']);
+
+    await post(srv.url, '/api/sessions/open', { id: firstId });
+    s = await firstEvent(srv.url);
+    assert.equal(s.currentId, firstId);
+    assert.equal(s.messages[0].text, '진리가 뭘까?');
+    assert.ok((await post(srv.url, '/api/sessions/open', { id: 'no-such-id' })).error);
+  } finally { srv.close(); }
+
+  // 앱을 다시 켜도 남아 있다
+  srv = await startServer({ port: 0, mock: true, log: () => {}, sessionsDir: dir });
+  try {
+    let s = await firstEvent(srv.url);
+    assert.equal(s.sessions.length, 2);
+    assert.deepEqual(s.messages, []);
+    await post(srv.url, '/api/sessions/delete', { id: firstId });
+    s = await firstEvent(srv.url);
+    assert.deepEqual(s.sessions.map(x => x.title), ['거짓말은 항상 나빠?']);
+    assert.deepEqual(readdirSync(dir).length, 1);
   } finally { srv.close(); }
 });

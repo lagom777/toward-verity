@@ -8,8 +8,21 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+body { display: flex; background: var(--bg); color: var(--text);
   font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif; }
+.app { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.side { flex: none; width: 210px; display: flex; flex-direction: column; gap: 10px; padding: 14px 10px; border-right: 1px solid var(--border); background: var(--panel); }
+.side > button { text-align: left; }
+.session-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.session-list li { display: flex; align-items: center; border-radius: 8px; font-size: 13px; }
+.session-list li:hover { background: var(--bg); }
+.session-list li.current { background: var(--bg); font-weight: 600; }
+.session-list .open { flex: 1; min-width: 0; background: transparent; color: var(--text); padding: 6px 8px; text-align: left; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-list .del { background: transparent; color: var(--muted); padding: 2px 8px; visibility: hidden; }
+.session-list li:hover .del, .session-list .del:focus { visibility: visible; }
+.session-list .none { color: var(--muted); padding: 6px 8px; }
+@media (max-width: 700px) { .side { width: 150px; } }
+body.electron-mac .side { padding-top: 38px; }
 header { padding: 14px 20px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .title { display: flex; align-items: baseline; gap: 10px; }
 .title .spacer { flex: 1; }

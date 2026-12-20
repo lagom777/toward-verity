@@ -8,7 +8,8 @@ import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE, applyLang } from '
 import { t, normLang, detectLang, LANGS } from '../public/i18n.js';
 import { runInTerminal } from './terminal.js';
 import { Roundtable } from './roundtable.js';
-import { loadConfig, ensureUserConfig, updateUserAgent, updateUserSetting } from './config.js';
+import { loadConfig, ensureUserConfig, updateUserAgent, updateUserSetting, USER_DIR } from './config.js';
+import { SessionStore, newSessionId } from './sessions.js';
 import { defaultParticipants, buildParticipants, findDuplicate, newParticipantId } from './participants.js';
 import { fixPath, shellWhich } from './env.js';
 
@@ -35,7 +36,7 @@ function readBody(req) {
 /**
  * 서버를 띄운다. port 0이면 빈 포트를 고른다. 반환: { port, url, close }
  */
-export async function startServer({ port, mock = false, log = console.log } = {}) {
+export async function startServer({ port, mock = false, log = console.log, sessionsDir } = {}) {
   fixPath();
   let config = loadConfig();
   // 언어: 저장한 값 → 시스템 언어 (모르는 언어면 영어)
@@ -53,6 +54,10 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     oppose: config.oppose === true,
     lang,
   });
+
+  // 토론 세션: 주제별로 나눠 저장한다. 가짜 AI 모드는 저장하지 않는다 (sessionsDir를 주면 거기에).
+  const store = new SessionStore({ dir: sessionsDir ?? (mock ? null : path.join(USER_DIR, 'sessions')) });
+  let current = { id: newSessionId(), createdAt: Date.now() };
 
   const clients = new Set();
   const broadcast = (event, data) => {
@@ -73,9 +78,23 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     active: table.active.has(a.id), available: a.available, auth: a.auth || 'unknown',
   }));
   const state = () => ({ programs: publicPrograms(), participants: publicParticipants() });
-  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, oppose: table.oppose, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
+  const sessionState = () => ({ sessions: store.list(), currentId: current.id });
+  const hello = () => ({ lang, langs: LANGS, ...state(), ...sessionState(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, oppose: table.oppose, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
 
-  table.on('message', m => broadcast('message', m));
+  table.on('message', m => {
+    broadcast('message', m);
+    store.save({ ...current, messages: table.messages });
+    broadcast('sessions', sessionState());
+  });
+
+  /** 다른 토론으로 바꾼다. id가 없으면 빈 새 토론. 진행 중이던 차례는 멈춘다. */
+  function switchSession(id) {
+    const s = id ? store.get(id) : null;
+    table.stop();
+    current = s ? { id: s.id, createdAt: s.createdAt } : { id: newSessionId(), createdAt: Date.now() };
+    table.messages = s ? [...s.messages] : [];
+    broadcast('session', { ...sessionState(), messages: table.messages });
+  }
   table.on('typing', id => broadcast('typing', { agentId: id }));
   table.on('busy', b => broadcast('busy', { busy: b }));
   table.on('pass', id => broadcast('pass', { agentId: id }));
@@ -159,7 +178,20 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       }
       if (req.method === 'POST' && url.pathname === '/api/ask') { table.aiAsks(); return send(200, { ok: true }); }
       if (req.method === 'POST' && url.pathname === '/api/stop') { table.stop(); return send(200, { ok: true }); }
-      if (req.method === 'POST' && url.pathname === '/api/reset') { table.reset(); return send(200, { ok: true }); }
+      // 새 토론: 지금 토론은 목록에 남기고 빈 토론을 연다.
+      if (req.method === 'POST' && url.pathname === '/api/reset') { switchSession(null); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/sessions/open') {
+        const { id } = await readBody(req);
+        if (!store.get(id)) return send(404, { error: t(lang, 'errNoSession') });
+        if (id !== current.id) switchSession(id);
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/sessions/delete') {
+        const { id } = await readBody(req);
+        if (!store.remove(id)) return send(404, { error: t(lang, 'errNoSession') });
+        if (id === current.id) switchSession(null); else broadcast('sessions', sessionState());
+        return send(200, { ok: true });
+      }
       if (req.method === 'POST' && url.pathname === '/api/rescan') { await rescan(); return send(200, { ok: true }); }
       if (req.method === 'POST' && (url.pathname === '/api/login' || url.pathname === '/api/install')) {
         // 설정 파일에 적힌 이 AI의 명령만 실행한다 (화면에서 보낸 글자는 실행하지 않음).
