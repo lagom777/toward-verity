@@ -42,6 +42,7 @@ function commonDirs() {
       LOCALAPPDATA && path.join(LOCALAPPDATA, 'pnpm'),
       LOCALAPPDATA && path.join(LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
       LOCALAPPDATA && path.join(LOCALAPPDATA, 'Volta', 'bin'),
+      LOCALAPPDATA && path.join(LOCALAPPDATA, 'agy', 'bin'), // 안티그래비티 공식 설치 스크립트가 agy.exe를 두는 곳
       ProgramFiles && path.join(ProgramFiles, 'nodejs'),
       NVM_SYMLINK,
       ...['.local/bin', '.bun/bin', 'scoop/shims', '.antigravity/bin', '.muse/bin', '.meta/bin', '.claude/local'].map(d => path.join(HOME, d)),

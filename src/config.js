@@ -26,7 +26,7 @@ export function loadConfig() {
   const have = new Set(cfg.agents.map(a => a.id));
   for (const a of defaults.agents) if (!have.has(a.id)) cfg.agents.push(a);
   // 윈도우는 설치 명령이 다르다 (installWin이 있으면 그걸 쓴다).
-  if (process.platform === 'win32') for (const a of cfg.agents) if (a.installWin !== undefined) a.install = a.installWin;
+  if (process.platform === 'win32') for (const a of cfg.agents) if (a.installWin !== undefined) { a.install = a.installWin; delete a.installText; }
   return { ...defaults, ...cfg, file };
 }
 

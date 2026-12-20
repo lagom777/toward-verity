@@ -64,6 +64,7 @@
       "output": "json",
       "jsonField": "response",
       "install": "",
+      "installWin": "curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd",
       "login": "agy login",
       "status": {
         "args": [
