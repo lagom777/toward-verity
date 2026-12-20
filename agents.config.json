@@ -1,0 +1,92 @@
+{
+  "port": 4747,
+  "timeoutSec": 150,
+  "followUps": 2,
+  "idleQuestionSec": 0,
+  "historyLimit": 24,
+  "agents": [
+    {
+      "id": "claude",
+      "name": "클로드",
+      "color": "#d97757",
+      "cmd": "claude",
+      "args": [
+        "-p",
+        "--output-format",
+        "json"
+      ],
+      "promptVia": "stdin",
+      "output": "json",
+      "jsonField": "result",
+      "install": "curl -fsSL https://claude.ai/install.sh | bash",
+      "login": "claude"
+    },
+    {
+      "id": "antigravity",
+      "name": "안티그래비티",
+      "color": "#4285f4",
+      "cmd": "agy",
+      "args": [
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "json"
+      ],
+      "promptVia": "arg",
+      "output": "json",
+      "jsonField": "response",
+      "install": "Antigravity 앱을 설치한 뒤 안내에 따라 agy 명령을 설치",
+      "login": "agy"
+    },
+    {
+      "id": "muse",
+      "name": "뮤즈",
+      "color": "#0866ff",
+      "cmd": "muse",
+      "args": [
+        "exec",
+        "--max-model-steps",
+        "4",
+        "{prompt}"
+      ],
+      "promptVia": "arg",
+      "output": "text",
+      "install": "curl -fsSL https://dev.meta.ai/install.sh | bash",
+      "login": "muse login"
+    },
+    {
+      "id": "gemini",
+      "name": "제미나이",
+      "color": "#8e6cf0",
+      "cmd": "gemini",
+      "args": [
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "json"
+      ],
+      "promptVia": "arg",
+      "output": "json",
+      "jsonField": "response",
+      "enabled": false,
+      "install": "npm install -g @google/gemini-cli",
+      "login": "gemini"
+    },
+    {
+      "id": "codex",
+      "name": "코덱스",
+      "color": "#10a37f",
+      "cmd": "codex",
+      "args": [
+        "exec",
+        "--skip-git-repo-check",
+        "{prompt}"
+      ],
+      "promptVia": "arg",
+      "output": "text",
+      "enabled": false,
+      "install": "npm install -g @openai/codex",
+      "login": "codex login"
+    }
+  ]
+}

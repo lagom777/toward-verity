@@ -1,0 +1,155 @@
+// 진리가 뭘까 — 로컬 서버. 터미널(npm start)과 맥 앱(Electron)이 같이 쓴다.
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { which, MOCK_AGENTS } from './agents.js';
+import { Roundtable } from './roundtable.js';
+import { loadConfig, ensureUserConfig } from './config.js';
+import { fixPath } from './env.js';
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+function detectAgents(config, mock) {
+  return (mock ? MOCK_AGENTS : config.agents).map(a => {
+    const resolved = a.mock ? 'mock' : (a.enabled === false ? null : which(a.cmd));
+    return { ...a, resolved, available: Boolean(resolved) };
+  });
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+    req.on('end', () => { try { resolve(body ? JSON.parse(body) : {}); } catch (e) { reject(e); } });
+  });
+}
+
+/**
+ * 서버를 띄운다. port 0이면 빈 포트를 고른다. 반환: { port, url, close }
+ */
+export async function startServer({ port, mock = false, log = console.log } = {}) {
+  fixPath();
+  let config = loadConfig();
+  const agents = detectAgents(config, mock);
+  const table = new Roundtable({
+    agents,
+    followUps: config.followUps ?? 2,
+    timeoutSec: config.timeoutSec ?? 150,
+    historyLimit: config.historyLimit ?? 24,
+    idleQuestionSec: config.idleQuestionSec ?? 0,
+  });
+
+  const clients = new Set();
+  const broadcast = (event, data) => {
+    const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of clients) res.write(line);
+  };
+  const publicAgents = () => table.agents.map(a => ({
+    id: a.id, name: a.name, color: a.color, cmd: a.cmd || 'mock',
+    available: a.available, active: table.active.has(a.id), disabled: a.enabled === false,
+    install: a.install || '', login: a.login || '',
+  }));
+  const hello = () => ({ agents: publicAgents(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
+
+  table.on('message', m => broadcast('message', m));
+  table.on('typing', id => broadcast('typing', { agentId: id }));
+  table.on('busy', b => broadcast('busy', { busy: b }));
+  table.on('pass', id => broadcast('pass', { agentId: id }));
+  table.on('error', e => broadcast('agent-error', e));
+  table.on('agents', () => broadcast('agents', publicAgents()));
+  table.on('reset', () => broadcast('reset', {}));
+
+  /** 설정을 다시 읽고 AI를 다시 찾는다 (설치·로그인 뒤 "다시 찾기"). */
+  function rescan() {
+    fixPath();
+    config = loadConfig();
+    const fresh = detectAgents(config, mock);
+    const wasActive = new Set(table.active);
+    const prevAvail = new Set(table.agents.filter(a => a.available).map(a => a.id));
+    table.agents = fresh;
+    // 사용자가 끈 AI는 그대로 두고, 새로 찾은 AI는 켠다.
+    table.active = new Set(fresh.filter(a => a.available && (wasActive.has(a.id) || !prevAvail.has(a.id))).map(a => a.id));
+    broadcast('agents', publicAgents());
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    // 다른 사이트가 이 서버에 요청을 보내지 못하게 막는다.
+    if (req.method === 'POST') {
+      const origin = req.headers.origin;
+      if (origin && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return send(403, { error: 'forbidden' });
+    }
+    try {
+      if (req.method === 'GET' && url.pathname === '/api/stream') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+        res.write(`event: hello\ndata: ${JSON.stringify(hello())}\n\n`);
+        clients.add(res);
+        const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+        req.on('close', () => { clearInterval(ping); clients.delete(res); });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/say') {
+        const { text } = await readBody(req);
+        if (!text || !String(text).trim()) return send(400, { error: '빈 메시지' });
+        if (!table.activeAgents().length) return send(409, { error: '대화할 AI가 없어요. 위쪽 "AI 연결"에서 설치·로그인을 확인해 주세요.' });
+        table.userSays(String(text).trim().slice(0, 4000));
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/ask') { table.aiAsks(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/stop') { table.stop(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/reset') { table.reset(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/rescan') { rescan(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/agent') {
+        const { id, active } = await readBody(req);
+        table.setActive(id, Boolean(active));
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/idle') {
+        const { sec } = await readBody(req);
+        table.setIdle(sec);
+        broadcast('idle', { idleQuestionSec: table.idleQuestionSec });
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/open-config') {
+        const file = ensureUserConfig();
+        if (process.platform === 'darwin') execFile('open', ['-t', file]);
+        else if (process.platform === 'win32') execFile('notepad', [file]);
+        else execFile('xdg-open', [file]);
+        config = loadConfig();
+        broadcast('config', { configFile: config.file });
+        return send(200, { ok: true, file });
+      }
+      if (req.method === 'GET') {
+        const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+        const file = path.join(PUBLIC, path.normalize(rel));
+        if (!file.startsWith(PUBLIC) || !existsSync(file)) { res.writeHead(404); return res.end('not found'); }
+        res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+        return res.end(readFileSync(file));
+      }
+      res.writeHead(404); res.end();
+    } catch (e) {
+      send(500, { error: e.message });
+    }
+  });
+
+  const wanted = port ?? Number(process.env.PORT || config.port || 4747);
+  // 내 컴퓨터에서만 열리게 127.0.0.1에만 붙는다.
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(wanted, '127.0.0.1', resolve);
+  });
+  const actual = server.address().port;
+  const url = `http://localhost:${actual}`;
+  log(`\n  진리가 뭘까 — ${url}${mock ? '  (가짜 AI 모드)' : ''}\n`);
+  for (const a of agents) log(`  ${a.available ? '●' : '○'} ${a.name.padEnd(8)} ${a.available ? a.resolved : (a.enabled === false ? '꺼 둠' : `${a.cmd} 없음`)}`);
+  log('');
+  return {
+    port: actual,
+    url,
+    close() { table.stop({ silent: true }); for (const c of clients) c.end(); server.close(); },
+  };
+}

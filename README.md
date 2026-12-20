@@ -1,0 +1,87 @@
+# Toward Verity — 진리가 뭘까
+
+질문 하나를 던지면, 내 컴퓨터에 로그인된 AI들이 한 방에 모여 **핵심만 답하고, 서로 반박하고, 가끔 먼저 질문을 던지는** 원탁 토론 앱.
+
+- **API 키 필요 없음.** 이미 로그인해 둔 AI 프로그램(Claude Code, Antigravity CLI, Muse Code, Gemini CLI, Codex…)을 그대로 불러요. 요금은 각자 쓰는 구독에서 나가요.
+- **맥 앱 하나.** 받아서 응용 프로그램 폴더에 넣고 열면 끝.
+- **내 컴퓨터에서만.** 대화는 밖으로 나가지 않고, AI는 빈 임시 폴더에서 실행돼 내 파일을 건드리지 않아요.
+
+## 설치 (macOS)
+
+1. [Releases](../../releases)에서 `TowardVerity-…-arm64.dmg`(애플 실리콘) 또는 `TowardVerity-…-x64.dmg`(인텔 맥)를 받아요.
+2. dmg를 열고 **Toward Verity**를 응용 프로그램 폴더로 끌어 넣어요. (옮기지 않고 그 자리에서 열어도 돼요.)
+3. 처음 열 때 "확인되지 않은 개발자" 경고가 나오면: **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 **그래도 열기**를 눌러요. (애플 개발자 인증을 받기 전까지 한 번은 필요해요.)
+4. 앱 위쪽 **AI 연결**에서 쓸 AI를 설치하고 로그인한 뒤 **다시 찾기**를 눌러요.
+
+| AI | 설치 | 로그인 |
+|---|---|---|
+| 클로드 | `curl -fsSL https://claude.ai/install.sh \| bash` | 터미널에서 `claude` |
+| 안티그래비티 | Antigravity 설치 안내대로 `agy` 설치 | 터미널에서 `agy` |
+| 뮤즈 (메타, Muse Code) | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
+| 제미나이 (기본 꺼짐) | `npm install -g @google/gemini-cli` | 터미널에서 `gemini` |
+| 코덱스 (기본 꺼짐) | `npm install -g @openai/codex` | `codex login` |
+
+> 뮤즈는 메타의 Muse Code CLI(`muse exec`)로 불러요. 데스크톱 앱 창은 직접 부를 수 없어서예요. Muse Code는 메타 쪽 요금(사용량 또는 Muse Code 요금제)이 따로 들 수 있어요.
+
+## 어떻게 굴러가나
+
+1. 내가 질문 → 켜 둔 AI들이 무작위 순서로 한 명씩 답해요. 뒤에 말하는 AI는 앞사람 답을 보고 말해요.
+2. 이어서 몇 번(`followUps`, 기본 2) 서로 반응해요: 반박·보충·질문. 할 말 없으면 넘어가요.
+3. **AI가 먼저 질문** 버튼, 또는 "조용하면 AI가 먼저 묻기"를 켜 두면 AI가 의문을 먼저 던져요.
+4. 언제든 끼어들 수 있어요. 새로 말하면 진행 중이던 순서는 멈추고 내 말부터 다시 시작해요.
+
+## AI 추가·설정
+
+**AI 연결 → 설정 파일 열기**를 누르면 `~/.toward-verity/agents.json`이 열려요. AI를 하나 더 붙이려면 이렇게 추가하고 **다시 찾기**:
+
+```json
+{
+  "id": "my-ai",
+  "name": "새 AI",
+  "color": "#e0569b",
+  "cmd": "my-ai",
+  "args": ["-p", "{prompt}"],
+  "promptVia": "arg",
+  "output": "text"
+}
+```
+
+| 키 | 뜻 |
+|---|---|
+| `cmd` | 실행할 명령 (PATH에 있거나 전체 경로) |
+| `args` | 인자. `{prompt}` 자리에 프롬프트가 들어가요 |
+| `promptVia` | `arg`(인자로) 또는 `stdin`(표준입력으로) |
+| `output` | `text` 또는 `json` |
+| `jsonField` | JSON일 때 답이 든 필드 (`result`, `response`, `a.b` 형식 가능) |
+| `enabled` | `false`면 꺼 둠 |
+| `install`, `login` | AI 연결 화면에 보여 줄 설치·로그인 안내 |
+
+그 밖의 설정: `followUps`(답변 뒤 서로 주고받는 횟수), `timeoutSec`(AI 한 명 대기 시간), `historyLimit`(프롬프트에 넣는 최근 대화 수), `idleQuestionSec`(조용하면 먼저 묻기, 0이면 끔).
+
+## 비슷한 오픈소스와 다른 점
+
+- [AgentPipe](https://github.com/kevinelliott/agentpipe) (Go, MIT): 여러 CLI 에이전트를 한 방에서 대화시키는 터미널(TUI) 도구.
+- GPT Engage (Rust, MIT): Claude·Codex·Gemini CLI끼리 토론시키는 터미널 도구.
+
+Toward Verity는 **사람이 끼는 채팅형 원탁**에 집중해요: 설치형 앱, 짧은 답 규칙, 서로 반박, AI가 먼저 묻기.
+
+## 개발
+
+[pnpm](https://pnpm.io)을 써요.
+
+```bash
+pnpm install
+pnpm app:mock     # 가짜 AI 셋으로 앱 화면 보기 (AI 설치 없이)
+pnpm app          # 실제 AI로 앱 실행
+pnpm test         # 진행 규칙·CLI 실행·멈추기 테스트 (실제 AI 호출 없음)
+pnpm dist         # 맥에서 dist/에 .dmg 만들기
+pnpm start        # 앱 없이 브라우저로: http://localhost:4747
+```
+
+`v0.2.0` 같은 태그를 올리면 GitHub Actions가 맥용 dmg를 만들어 릴리스에 붙여요 (`.github/workflows/release.yml`).
+
+구조: `electron/main.mjs`(맥 앱 창) · `src/server.js`(로컬 서버·SSE) · `src/roundtable.js`(누가 언제 말할지, 프롬프트) · `src/agents.js`(CLI 어댑터, 가짜 AI) · `public/`(화면).
+
+## 라이선스
+
+MIT

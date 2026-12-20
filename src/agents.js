@@ -1,0 +1,123 @@
+// 각 AI를 "로그인된 CLI"로 부르는 어댑터. API 키를 쓰지 않는다.
+// 새 AI는 agents.config.json에 cmd/args만 추가하면 붙는다.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, accessSync, constants } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+// AI가 파일을 건드리지 못하게 빈 임시 폴더에서 실행한다.
+const SANDBOX_DIR = mkdtempSync(path.join(tmpdir(), 'toward-verity-'));
+
+export function which(cmd) {
+  if (cmd.includes('/')) {
+    try { accessSync(cmd, constants.X_OK); return cmd; } catch { return null; }
+  }
+  const dirs = (process.env.PATH || '').split(path.delimiter);
+  // macOS에서 GUI로 실행해도 찾을 수 있게 흔한 경로를 더한다.
+  dirs.push('/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME || '', '.local/bin'),
+    path.join(process.env.HOME || '', '.npm-global/bin'), path.join(process.env.HOME || '', '.antigravity/bin'));
+  for (const d of dirs) {
+    const p = path.join(d, cmd);
+    try { accessSync(p, constants.X_OK); return p; } catch { /* next */ }
+  }
+  return null;
+}
+
+/** JSON 출력에서 답 텍스트를 꺼낸다. "a.b" 같은 경로도 허용. */
+export function extractText(raw, agent) {
+  if (agent.output !== 'json') return raw.trim();
+  // 일부 CLI는 JSON 앞뒤로 로그를 섞으므로 마지막 JSON 객체를 찾는다.
+  const candidates = [raw.trim()];
+  const lastBrace = raw.lastIndexOf('\n{');
+  if (lastBrace >= 0) candidates.push(raw.slice(lastBrace + 1).trim());
+  for (const c of candidates) {
+    let obj;
+    try { obj = JSON.parse(c); } catch { continue; }
+    // 로그인 안 됨·한도 초과 같은 오류는 답이 아니라 오류로 보여 준다.
+    if (obj.is_error === true || obj.status === 'ERROR' || obj.error) {
+      const msg = obj.result || obj.error?.message || (typeof obj.error === 'string' ? obj.error : '') || obj.response || 'CLI가 오류를 냈어요';
+      throw new Error(String(msg));
+    }
+    const v = (agent.jsonField || 'response').split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
+    if (typeof v === 'string') return v.trim();
+  }
+  return raw.trim();
+}
+
+/**
+ * CLI 하나를 실행해 답을 받는다. 반환: { promise, cancel }
+ */
+export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
+  if (agent.mock) return runMock(agent, prompt);
+
+  const bin = agent.resolved || which(agent.cmd);
+  if (!bin) {
+    return { promise: Promise.reject(new Error(`${agent.cmd} 명령을 찾을 수 없어요. 설치·로그인을 확인해 주세요.`)), cancel() {} };
+  }
+  const args = (agent.args || []).map(a => (a === '{prompt}' ? prompt : a));
+  const child = spawn(bin, args, {
+    cwd: SANDBOX_DIR,
+    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  let killed = false;
+  child.stdout.on('data', d => { out += d; });
+  child.stderr.on('data', d => { err += d; });
+  if (agent.promptVia === 'stdin') child.stdin.write(prompt);
+  child.stdin.end();
+
+  const promise = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      killed = true;
+      child.kill('SIGTERM');
+      reject(new Error(`${agent.name}: ${timeoutSec}초 안에 답이 없었어요`));
+    }, timeoutSec * 1000);
+    child.on('error', e => { clearTimeout(timer); reject(e); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (killed) return reject(new Error('중단됨'));
+      if (code !== 0 && !out.trim()) {
+        const msg = err.trim().split('\n').slice(-3).join(' ') || `종료 코드 ${code}`;
+        return reject(new Error(`${agent.name}: ${msg}`));
+      }
+      try { resolve(extractText(out, agent)); } catch (e) { reject(new Error(`${agent.name}: ${e.message}`)); }
+    });
+  });
+  return { promise, cancel() { killed = true; child.kill('SIGTERM'); } };
+}
+
+// ---- 테스트·데모용 가짜 AI (CLI 없이 화면과 흐름을 확인) ----
+const MOCK_LINES = {
+  answer: [
+    '진리는 확인할수록 단단해지는 믿음이라고 봐요. 검증을 버티는 게 진리죠.',
+    '저는 좀 달라요. 진리는 관점에 따라 갈리는 합의에 가깝다고 생각해요.',
+    '둘 다 반쯤 맞아요. 수학적 진리와 삶의 진리는 종류가 다르니까요.',
+  ],
+  react: [
+    '합의가 진리라면, 다수가 틀렸던 역사는 어떻게 설명하죠?',
+    '검증도 결국 사람이 정한 기준이에요. 기준 밖의 진리는 없는 걸까요?',
+    '[PASS]',
+    '좋은 지적이에요. 그래도 중력은 아무도 동의 안 해도 작동해요.',
+  ],
+  open: [
+    '근데 질문 하나요. 아무도 모르는 진리도 진리라고 할 수 있을까요?',
+    '사용자님한테 묻고 싶어요. 지금까지 "이건 진리다" 싶었던 경험이 있어요?',
+  ],
+};
+let mockCounter = 0;
+function runMock(agent, prompt) {
+  const kind = prompt.includes('[과제:먼저질문]') ? 'open' : prompt.includes('[과제:반응]') ? 'react' : 'answer';
+  const lines = MOCK_LINES[kind];
+  const text = lines[(mockCounter++ + agent.id.length) % lines.length];
+  let timer;
+  const promise = new Promise(resolve => { timer = setTimeout(() => resolve(text), 400 + Math.random() * 600); });
+  return { promise, cancel() { clearTimeout(timer); } };
+}
+
+export const MOCK_AGENTS = [
+  { id: 'mock-a', name: '소크라', color: '#d97757', mock: true },
+  { id: 'mock-b', name: '데카', color: '#4285f4', mock: true },
+  { id: 'mock-c', name: '니체', color: '#8e6cf0', mock: true },
+];

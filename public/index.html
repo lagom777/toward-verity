@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>진리가 뭘까</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="title">
+      <h1>진리가 뭘까</h1>
+      <span id="mode" class="mode" hidden>가짜 AI 모드</span>
+      <span class="spacer"></span>
+      <button id="setupBtn" class="ghost small">AI 연결</button>
+    </div>
+    <div id="agents" class="agents" aria-label="참여 AI"></div>
+  </header>
+
+  <main id="log" aria-live="polite">
+    <div id="empty" class="empty">
+      <p>질문을 던지면 AI들이 핵심만 답하고, 서로 반박하고, 가끔 먼저 묻기도 해요.</p>
+      <button id="startBtn" class="ghost">AI가 먼저 질문하게 하기</button>
+    </div>
+  </main>
+
+  <div id="typing" class="typing" hidden></div>
+
+  <footer>
+    <div class="tools">
+      <button id="askBtn" class="ghost" title="AI 한 명이 의문을 먼저 던져요">AI가 먼저 질문</button>
+      <button id="stopBtn" class="ghost" disabled>멈추기</button>
+      <label class="idle">조용하면 AI가 먼저 묻기
+        <select id="idleSel">
+          <option value="0">끔</option>
+          <option value="60">1분 뒤</option>
+          <option value="180">3분 뒤</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <button id="exportBtn" class="ghost">저장(.md)</button>
+      <button id="resetBtn" class="ghost">새 토론</button>
+    </div>
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="질문이나 생각을 던져 보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+      <button type="submit" id="sendBtn">보내기</button>
+    </form>
+  </footer>
+  <dialog id="setup">
+    <h2>AI 연결</h2>
+    <p class="muted">진리가 뭘까는 API 키 없이, 이 컴퓨터에 설치하고 로그인해 둔 AI 프로그램(CLI)을 불러요. 터미널에서 설치하고 한 번 로그인한 뒤 <b>다시 찾기</b>를 누르세요.</p>
+    <ul id="setupList"></ul>
+    <div class="setup-actions">
+      <button id="openConfigBtn" class="ghost">설정 파일 열기</button>
+      <span class="spacer"></span>
+      <button id="rescanBtn" class="ghost">다시 찾기</button>
+      <button id="closeSetupBtn">닫기</button>
+    </div>
+    <p class="muted small" id="configFile"></p>
+  </dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

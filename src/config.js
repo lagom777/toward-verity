@@ -1,0 +1,38 @@
+// 설정 파일 찾기: ~/.toward-verity/agents.json (사용자) → 앱에 든 기본값
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const DEFAULT_CONFIG = path.join(ROOT, 'agents.config.json');
+export const USER_DIR = process.env.VERITY_HOME || path.join(homedir(), '.toward-verity');
+export const USER_CONFIG = path.join(USER_DIR, 'agents.json');
+
+export function configPath() {
+  if (process.env.VERITY_CONFIG) return process.env.VERITY_CONFIG;
+  if (existsSync(USER_CONFIG)) return USER_CONFIG;
+  return DEFAULT_CONFIG;
+}
+
+export function loadConfig() {
+  const file = configPath();
+  const cfg = JSON.parse(readFileSync(file, 'utf8'));
+  // 사용자 설정에 빠진 기본 AI의 안내 문구는 기본값에서 채운다.
+  const defaults = JSON.parse(readFileSync(DEFAULT_CONFIG, 'utf8'));
+  const byId = Object.fromEntries(defaults.agents.map(a => [a.id, a]));
+  cfg.agents = (cfg.agents || []).map(a => ({ ...(byId[a.id] || {}), ...a }));
+  // 새 버전에서 추가된 기본 AI는 사용자 설정에 없어도 보여 준다 (끄려면 enabled: false로 적기).
+  const have = new Set(cfg.agents.map(a => a.id));
+  for (const a of defaults.agents) if (!have.has(a.id)) cfg.agents.push(a);
+  return { ...defaults, ...cfg, file };
+}
+
+/** 사용자 설정 파일이 없으면 기본값을 복사해 만든다. 경로를 돌려준다. */
+export function ensureUserConfig() {
+  if (!existsSync(USER_CONFIG)) {
+    mkdirSync(USER_DIR, { recursive: true });
+    writeFileSync(USER_CONFIG, readFileSync(DEFAULT_CONFIG, 'utf8'));
+  }
+  return USER_CONFIG;
+}
