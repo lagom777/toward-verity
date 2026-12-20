@@ -15,6 +15,16 @@ function isExec(p) {
   try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; }
 }
 
+/**
+ * 맥 디스크는 대소문자를 구분하지 않아서 Muse.app/…/MacOS/muse 가 앱 본체(Muse)를 가리킬 수 있다.
+ * 이름이 글자 그대로 같은 파일만, 그리고 .app 안의 앱 본체(Contents/MacOS)는 CLI로 치지 않는다.
+ */
+export function isCliFile(p) {
+  if (/\.app\/Contents\/MacOS\//.test(p)) return false;
+  if (!isExec(p)) return false;
+  try { return readdirSync(path.dirname(p)).includes(path.basename(p)); } catch { return false; }
+}
+
 // GUI로 연 앱에서도 찾을 수 있게, CLI가 흔히 깔리는 폴더를 더한다.
 function commonDirs() {
   const dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
@@ -39,16 +49,46 @@ function commonDirs() {
  */
 export function which(cmd, { paths = [], shellFound = {} } = {}) {
   if (!cmd) return null;
-  if (cmd.includes('/')) return isExec(expand(cmd)) ? expand(cmd) : null;
-  for (const p of paths.map(expand)) if (isExec(p)) return p;
-  if (shellFound[cmd] && isExec(shellFound[cmd])) return shellFound[cmd];
+  if (cmd.includes('/')) return isCliFile(expand(cmd)) ? expand(cmd) : null;
+  for (const p of paths.map(expand)) if (isCliFile(p)) return p;
+  if (shellFound[cmd] && isCliFile(shellFound[cmd])) return shellFound[cmd];
   const dirs = [...(process.env.PATH || '').split(path.delimiter), ...commonDirs()];
   for (const d of dirs) {
     if (!d) continue;
     const p = path.join(d, cmd);
-    if (isExec(p)) return p;
+    if (isCliFile(p)) return p;
   }
   return null;
+}
+
+export const MODEL_RE = /^[A-Za-z0-9._:\/@-]{1,80}$/;
+
+/** 실행 인자: {prompt} 자리에 프롬프트, 모델을 골랐으면 modelArgs를 프롬프트 앞에 넣는다. */
+export function buildArgs(agent, prompt) {
+  const base = [...(agent.args || [])];
+  if (agent.model && MODEL_RE.test(agent.model) && agent.modelArgs?.length) {
+    const extra = agent.modelArgs.map(a => (a === '{model}' ? agent.model : a));
+    const at = base.indexOf('{prompt}');
+    base.splice(at >= 0 ? at : base.length, 0, ...extra);
+  }
+  return base.map(a => (a === '{prompt}' ? prompt : a));
+}
+
+/** 오류 출력에서 사람이 읽을 한 줄을 뽑는다 (JSON 오류면 message, 아니면 괄호 찌꺼기 뺀 마지막 줄들). */
+export function errorText(err, out = '') {
+  for (const raw of [err, out]) {
+    const i = (raw || '').indexOf('{');
+    if (i < 0) continue;
+    try {
+      const obj = JSON.parse(raw.slice(i));
+      const m = obj?.error?.message || (typeof obj?.error === 'string' && obj.error) || obj?.message;
+      if (m) return String(m).trim();
+    } catch { /* 다음 */ }
+  }
+  const lines = String(err || '').split('\n')
+    .map(l => l.replace(/^[\s\]\[{}(),"']+/, '').trim())
+    .filter(l => l && !/^[\]\[{}(),"':\s]*$/.test(l));
+  return lines.slice(-3).join(' ');
 }
 
 /** JSON 출력에서 답 텍스트를 꺼낸다. "a.b" 같은 경로도 허용. */
@@ -82,10 +122,10 @@ export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
   if (!bin) {
     return { promise: Promise.reject(new Error(`${agent.cmd} 명령을 찾을 수 없어요. 설치·로그인을 확인해 주세요.`)), cancel() {} };
   }
-  const args = (agent.args || []).map(a => (a === '{prompt}' ? prompt : a));
+  const args = buildArgs(agent, prompt);
   const child = spawn(bin, args, {
     cwd: SANDBOX_DIR,
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...(agent.env || {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let out = '';
@@ -107,7 +147,7 @@ export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
       clearTimeout(timer);
       if (killed) return reject(new Error('중단됨'));
       if (code !== 0 && !out.trim()) {
-        const msg = err.trim().split('\n').slice(-3).join(' ') || `종료 코드 ${code}`;
+        const msg = errorText(err, out) || `종료 코드 ${code}`;
         return reject(new Error(`${agent.name}: ${msg}`));
       }
       try { resolve(extractText(out, agent)); } catch (e) { reject(new Error(`${agent.name}: ${e.message}`)); }
@@ -195,5 +235,41 @@ export function checkAuth(agent, { timeoutSec = 10 } = {}) {
         finish('ok');
       } catch { finish(code === 0 ? 'unknown' : 'needs-login'); }
     });
+  });
+}
+
+// ---- 모델 목록 ----
+/** CLI가 출력한 모델 목록을 이름 배열로 바꾼다 (JSON이든 줄 단위든). */
+export function parseModelList(text) {
+  const names = [];
+  const add = n => { if (typeof n === 'string' && MODEL_RE.test(n) && /[a-z]/i.test(n) && !names.includes(n)) names.push(n); };
+  const t = String(text || '').trim();
+  try {
+    const j = JSON.parse(t.slice(Math.max(0, Math.min(...['[', '{'].map(c => t.indexOf(c)).filter(i => i >= 0)))));
+    const arr = Array.isArray(j) ? j : (j.models || j.data || []);
+    for (const m of arr) add(typeof m === 'string' ? m : (m.id || m.slug || m.name));
+    if (names.length) return names;
+  } catch { /* 줄 단위로 */ }
+  for (const line of t.split('\n')) {
+    const tok = line.trim().replace(/^[-*•]\s*/, '').split(/\s+/)[0];
+    if (!tok || /^(model|models|name|id|available)s?:?$/i.test(tok)) continue;
+    if (/[0-9-]/.test(tok)) add(tok);
+  }
+  return names;
+}
+
+/** modelsCmd가 있는 AI는 CLI에 모델 목록을 물어본다. 없으면 config의 models. */
+export function listModels(agent, { timeoutSec = 20 } = {}) {
+  if (!agent.resolved || !agent.modelsCmd) return Promise.resolve(agent.models || []);
+  return new Promise(resolve => {
+    let out = '';
+    let child;
+    try {
+      child = spawn(agent.resolved, agent.modelsCmd, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1', ...(agent.env || {}) } });
+    } catch { return resolve(agent.models || []); }
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutSec * 1000);
+    child.stdout.on('data', d => { out += d; });
+    child.on('error', () => { clearTimeout(timer); resolve(agent.models || []); });
+    child.on('close', () => { clearTimeout(timer); const l = parseModelList(out); resolve(l.length ? l : (agent.models || [])); });
   });
 }

@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { which, MOCK_AGENTS, checkAuth } from './agents.js';
+import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE } from './agents.js';
 import { runInTerminal } from './terminal.js';
 import { Roundtable } from './roundtable.js';
 import { loadConfig, ensureUserConfig, updateUserAgent } from './config.js';
@@ -56,6 +56,8 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     install: a.install || '', login: a.login || '',
     auth: a.auth || 'unknown',
     path: a.available && !a.mock ? a.resolved : '',
+    model: a.model || '',
+    canPickModel: Boolean(a.modelArgs?.length),
     canRunInstall: /^(curl|npm|brew|pnpm) /.test(a.install || ''),
   }));
   const hello = () => ({ agents: publicAgents(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
@@ -133,6 +135,24 @@ export async function startServer({ port, mock = false, log = console.log } = {}
         if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: '이 AI는 안내를 따라 직접 설치해 주세요' });
         const r = await runInTerminal(command);
         return send(200, r);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/models') {
+        const { id } = await readBody(req);
+        const agent = table.agents.find(a => a.id === id);
+        if (!agent) return send(404, { error: '없는 AI예요' });
+        return send(200, { models: await listModels(agent) });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/model') {
+        const { id, model } = await readBody(req);
+        const agent = table.agents.find(a => a.id === id);
+        if (!agent || !agent.modelArgs?.length) return send(404, { error: '이 AI는 모델을 고를 수 없어요' });
+        const m = String(model || '').trim();
+        if (m && !MODEL_RE.test(m)) return send(400, { error: '모델 이름에 쓸 수 없는 글자가 있어요' });
+        updateUserAgent(id, { model: m || undefined });
+        // 다시 찾기 없이 바로 반영 (로그인 상태는 그대로)
+        agent.model = m || undefined;
+        broadcast('agents', publicAgents());
+        return send(200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/enable') {
         const { id, enabled } = await readBody(req);

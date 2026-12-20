@@ -19,7 +19,7 @@ function renderAgents() {
     b.className = 'chip' + (!a.available ? ' missing' : needsLogin ? ' login' : a.active ? '' : ' off');
     b.innerHTML = '<span class="dot"></span><span></span>';
     b.querySelector('.dot').style.background = a.color;
-    b.lastChild.textContent = a.name + (needsLogin ? ' · 로그인 필요' : '');
+    b.lastChild.textContent = a.name + (needsLogin ? ' · 로그인 필요' : a.model ? ` · ${a.model}` : '');
     b.title = !a.available ? (a.disabled ? '꺼 둔 AI예요' : '설치가 필요해요. 눌러서 AI 연결 열기')
       : needsLogin ? '눌러서 로그인하기'
       : a.active ? '눌러서 토론에서 빼기' : '눌러서 토론에 넣기';
@@ -61,6 +61,57 @@ async function runCommand(kind, a, note) {
       : '터미널을 열 수 없었어요. 이 명령을 복사해 터미널에 붙여 넣어 주세요: ';
     if (!r.ok) note.append(codeEl(r.command));
   } catch (err) { note.textContent = err.message; }
+}
+
+// AI별 모델 고르기: 기본(CLI 설정 그대로) · 목록 · 직접 입력
+const modelCache = {};
+function modelPicker(a, note) {
+  const wrap = document.createElement('div');
+  wrap.className = 'step model';
+  wrap.append('모델 ');
+  const sel = document.createElement('select');
+  const fill = list => {
+    sel.innerHTML = '';
+    const opts = [['', '기본 (CLI 설정 그대로)'], ...list.map(m => [m, m])];
+    if (a.model && !list.includes(a.model)) opts.push([a.model, a.model]);
+    opts.push(['__custom__', '직접 입력…']);
+    for (const [v, t] of opts) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = t;
+      sel.appendChild(o);
+    }
+    sel.value = a.model || '';
+  };
+  fill(modelCache[a.id] || []);
+  // 목록은 처음 열 때 CLI에 물어본다.
+  sel.addEventListener('focus', async () => {
+    if (modelCache[a.id]) return;
+    modelCache[a.id] = [];
+    note.textContent = '모델 목록을 불러오는 중…';
+    try {
+      const r = await fetch('/api/models', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id }) }).then(r => r.json());
+      modelCache[a.id] = r.models || [];
+      fill(modelCache[a.id]);
+      note.textContent = modelCache[a.id].length ? '' : '목록을 못 받았어요. 직접 입력으로 모델 이름을 넣을 수 있어요.';
+    } catch { note.textContent = ''; }
+  }, { once: true });
+  sel.onchange = () => {
+    if (sel.value === '__custom__') {
+      // Electron에는 prompt()가 없어서 입력칸을 바로 보여 준다.
+      const input = document.createElement('input');
+      input.placeholder = '모델 이름';
+      input.value = a.model || '';
+      const save = document.createElement('button');
+      save.className = 'small'; save.textContent = '저장';
+      save.onclick = () => post('/api/model', { id: a.id, model: input.value.trim() }).catch(err => { note.textContent = err.message; });
+      sel.replaceWith(input, save);
+      input.focus();
+      return;
+    }
+    post('/api/model', { id: a.id, model: sel.value }).catch(err => { note.textContent = err.message; });
+  };
+  wrap.append(sel);
+  return wrap;
 }
 
 function renderSetup() {
@@ -113,6 +164,7 @@ function renderSetup() {
       btn.onclick = () => post('/api/enable', { id: a.id, enabled: true }).catch(err => { note.textContent = err.message; });
       row.appendChild(btn);
     }
+    if (a.available && a.canPickModel) li.append(modelPicker(a, note));
     if (a.available && a.path) {
       const s = document.createElement('div');
       s.className = 'step path';

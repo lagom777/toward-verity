@@ -83,3 +83,5 @@ body.electron-mac header button, body.electron-mac header .chip { -webkit-app-re
 #setupList .step a { color: var(--accent); }
 #setupList .step input { font: 12px ui-monospace, Menlo, monospace; padding: 3px 6px; border: 1px solid var(--border);
   border-radius: 6px; background: var(--bg); color: var(--text); width: 220px; margin: 4px 4px 0 0; }
+
+#setupList .step.model select { margin-left: 4px; max-width: 260px; }

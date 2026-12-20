@@ -31,6 +31,15 @@
       "paths": [
         "~/.claude/local/claude",
         "~/.local/bin/claude"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "models": [
+        "opus",
+        "sonnet",
+        "haiku"
       ]
     },
     {
@@ -54,7 +63,14 @@
           "login",
           "--status"
         ]
-      }
+      },
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "modelsCmd": [
+        "models"
+      ]
     },
     {
       "id": "muse",
@@ -74,9 +90,15 @@
       "paths": [
         "~/.muse/bin/muse",
         "~/.meta/bin/muse",
-        "~/.local/bin/muse",
-        "/Applications/Muse.app/Contents/Resources/bin/muse",
-        "/Applications/Muse.app/Contents/MacOS/muse"
+        "~/.local/bin/muse"
+      ],
+      "modelArgs": [
+        "--model",
+        "{model}"
+      ],
+      "modelsCmd": [
+        "exec",
+        "--list-models"
       ]
     },
     {
@@ -94,7 +116,14 @@
       "output": "json",
       "jsonField": "response",
       "install": "npm install -g @google/gemini-cli",
-      "login": "gemini"
+      "login": "gemini",
+      "modelArgs": [
+        "-m",
+        "{model}"
+      ],
+      "env": {
+        "GEMINI_CLI_TRUST_WORKSPACE": "true"
+      }
     },
     {
       "id": "codex",
@@ -116,7 +145,11 @@
           "login",
           "status"
         ]
-      }
+      },
+      "modelArgs": [
+        "-m",
+        "{model}"
+      ]
     }
   ]
 }
