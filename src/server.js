@@ -10,6 +10,11 @@ import { runInTerminal, isPowerShell } from './terminal.js';
 
 // 설치 버튼으로 바로 돌려도 되는 명령 (설정 파일에 적힌 공식 설치 명령만)
 const INSTALL_RE = /^(curl|npm|brew|pnpm|irm) /;
+// 창으로 돌아올 때 자동 확인은 이 간격보다 자주 하지 않는다.
+const RESCAN_GAP_MS = Number(process.env.VERITY_RESCAN_GAP_MS || 8000);
+// 설치·로그인 창을 연 뒤 살펴보는 간격과 최대 시간
+const WATCH_EVERY_MS = Number(process.env.VERITY_WATCH_EVERY_MS || 4000);
+const WATCH_MS = 5 * 60 * 1000;
 import { Roundtable } from './roundtable.js';
 import { loadConfig, ensureUserConfig, updateUserAgent, updateUserSetting, USER_DIR } from './config.js';
 import { SessionStore, newSessionId } from './sessions.js';
@@ -123,37 +128,80 @@ export async function startServer({ port, mock = false, log = console.log, sessi
     rebuildParticipants();
   }
 
-  /** 설치된 AI마다 로그인 상태를 확인한다 (명령을 아는 AI만). */
+  /**
+   * 설치된 AI마다 로그인 상태를 확인한다 (확인 명령이 있는 AI만).
+   * 확인 중에 또 불리면, 끝난 뒤 한 번 더 돈다 (그 사이 다시 찾기로 프로그램 목록이 바뀌었을 수 있어서).
+   */
   let checking = null;
+  let checkAgain = false;
   function refreshAuth() {
-    if (checking) return checking;
+    if (checking) { checkAgain = true; return checking; }
     broadcast('checking', { on: true });
-    checking = Promise.all(programs.filter(a => a.available).map(async a => {
-      const state = await checkAuth(a);
+    const list = programs.filter(a => a.available);
+    checking = Promise.all(list.map(async a => {
+      const st = await checkAuth(a);
       // 확인 명령이 없는 AI는, 실제 호출에서 로그인 오류가 났던 표시를 유지한다.
-      if (state !== 'unknown' || a.auth !== 'needs-login') a.auth = state;
-    })).finally(() => { checking = null; broadcast('agents', state()); broadcast('checking', { on: false }); });
+      if (st !== 'unknown' || a.auth !== 'needs-login') a.auth = st;
+    })).finally(() => {
+      checking = null;
+      broadcast('agents', state());
+      broadcast('checking', { on: false });
+      if (checkAgain) { checkAgain = false; refreshAuth(); }
+    });
     return checking;
   }
 
-  /** 설정을 다시 읽고 AI를 다시 찾는다 (설치·로그인 뒤 "다시 찾기"). */
-  function rescan() {
-    fixPath();
-    config = loadConfig();
-    const prevAvail = new Set(programs.filter(a => a.available).map(a => a.id));
-    programs = applyLang(detectAgents(config, mock), lang);
-    // 저장한 목록이 없으면 기본 참가자를 다시 계산 (새로 깐 프로그램이 들어오게)
-    if (!config.participants) specs = defaultParticipants(programs);
-    else specs = config.participants;
-    const wasActive = new Set(table.active);
-    const known = new Set(table.agents.map(a => a.id));
-    table.agents = buildParticipants(programs, specs);
-    // 사용자가 끈 참가자는 그대로 두고, 새로 생기거나 새로 쓸 수 있게 된 참가자는 켠다.
-    table.active = new Set(table.agents.filter(a => a.available
-      && (wasActive.has(a.id) || !known.has(a.id) || !prevAvail.has(a.programId))).map(a => a.id));
-    broadcast('agents', state());
-    return refreshAuth();
+  /** 설정을 다시 읽고 AI를 다시 찾는다. 새로 만든 프로그램 목록이라, 확인 명령이 없는 AI의 '로그인 필요' 표시도 풀린다. */
+  let lastScan = 0;
+  let scanning = null;
+  function rescan({ auto = false } = {}) {
+    // 창으로 돌아올 때마다 부르는 자동 확인은 너무 자주 돌지 않게 한다.
+    if (auto && (scanning || Date.now() - lastScan < RESCAN_GAP_MS)) return scanning || Promise.resolve();
+    if (scanning) return scanning;
+    scanning = (async () => {
+      fixPath();
+      config = loadConfig();
+      const prevAvail = new Set(programs.filter(a => a.available).map(a => a.id));
+      programs = applyLang(detectAgents(config, mock), lang);
+      // 저장한 목록이 없으면 기본 참가자를 다시 계산 (새로 깐 프로그램이 들어오게)
+      if (!config.participants) specs = defaultParticipants(programs);
+      else specs = config.participants;
+      const wasActive = new Set(table.active);
+      const known = new Set(table.agents.map(a => a.id));
+      table.agents = buildParticipants(programs, specs);
+      // 사용자가 끈 참가자는 그대로 두고, 새로 생기거나 새로 쓸 수 있게 된 참가자는 켠다.
+      table.active = new Set(table.agents.filter(a => a.available
+        && (wasActive.has(a.id) || !known.has(a.id) || !prevAvail.has(a.programId))).map(a => a.id));
+      broadcast('agents', state());
+      await refreshAuth();
+    })().finally(() => { lastScan = Date.now(); scanning = null; });
+    return scanning;
   }
+
+  /**
+   * 앱에서 설치·로그인 터미널을 연 뒤에는, 끝날 때까지 몇 초마다 그 AI만 살펴본다.
+   * 설치: 명령이 생기면 다시 찾기. 로그인: 확인 명령이 있으면 로그인되는 순간 반영.
+   */
+  const watchers = new Map();
+  function watchProgram(id, kind) {
+    clearInterval(watchers.get(id));
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      const program = programs.find(a => a.id === id);
+      if (!program || Date.now() - started > WATCH_MS) { clearInterval(timer); watchers.delete(id); return; }
+      if (kind === 'install') {
+        if (program.available || !which(program.cmd, { paths: program.paths || [] })) return;
+      } else {
+        if (!program.available || !program.status?.args) { clearInterval(timer); watchers.delete(id); return; }
+        if (await checkAuth(program) !== 'ok') return;
+      }
+      clearInterval(timer);
+      watchers.delete(id);
+      await rescan();
+    }, WATCH_EVERY_MS);
+    watchers.set(id, timer);
+  }
+
   refreshAuth();
 
   const server = http.createServer(async (req, res) => {
@@ -196,7 +244,11 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         if (id === current.id) switchSession(null); else broadcast('sessions', sessionState());
         return send(200, { ok: true });
       }
-      if (req.method === 'POST' && url.pathname === '/api/rescan') { await rescan(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/rescan') {
+        const { auto } = await readBody(req);
+        await rescan({ auto: Boolean(auto) });
+        return send(200, { ok: true });
+      }
       if (req.method === 'POST' && (url.pathname === '/api/login' || url.pathname === '/api/install')) {
         // 설정 파일에 적힌 이 AI의 명령만 실행한다 (화면에서 보낸 글자는 실행하지 않음).
         const { id } = await readBody(req);
@@ -205,6 +257,7 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         if (!agent || !command) return send(404, { error: t(lang, 'errNoCommand') });
         if (url.pathname === '/api/install' && !INSTALL_RE.test(command)) return send(400, { error: t(lang, 'errInstallManual') });
         const r = await runInTerminal(command);
+        if (r.ok) watchProgram(agent.id, url.pathname === '/api/login' ? 'login' : 'install');
         return send(200, r);
       }
       if (req.method === 'POST' && url.pathname === '/api/lang') {
@@ -330,6 +383,6 @@ export async function startServer({ port, mock = false, log = console.log, sessi
   return {
     port: actual,
     url,
-    close() { table.stop({ silent: true }); for (const c of clients) c.end(); server.close(); },
+    close() { for (const timer of watchers.values()) clearInterval(timer); table.stop({ silent: true }); for (const c of clients) c.end(); server.close(); },
   };
 }

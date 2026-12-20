@@ -11,6 +11,8 @@ export const isPowerShell = command => /^(irm|iwr|Invoke-\w+)\s/i.test(String(co
 
 /** 반환: { ok: true } 또는 { ok: false, command } (직접 붙여 넣을 명령) */
 export function runInTerminal(command) {
+  // 테스트에서는 창을 열지 않고 연 것처럼 한다.
+  if (process.env.VERITY_FAKE_TERMINAL === '1') return Promise.resolve({ ok: true });
   return new Promise(resolve => {
     if (process.platform === 'darwin') {
       execFile('osascript', [

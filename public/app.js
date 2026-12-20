@@ -555,12 +555,10 @@ $('#exportBtn').onclick = () => {
 $('#setupBtn').onclick = () => openSetup();
 $('#closeSetupBtn').onclick = () => $('#setup').close();
 $('#rescanBtn').onclick = () => post('/api/rescan').catch(err => notice(err.message, true));
-// 터미널에서 로그인·설치를 마치고 앱으로 돌아오면 다시 확인한다.
-window.addEventListener('focus', () => {
-  if (!state.waitingFor) return;
-  state.waitingFor = null;
-  post('/api/rescan').catch(() => {});
-});
+// 앱 밖(터미널·브라우저)에서 설치·로그인하고 돌아오면 다시 확인한다. 너무 잦은 확인은 서버가 걸러 낸다.
+const recheck = () => post('/api/rescan', { auto: true }).catch(() => {});
+window.addEventListener('focus', recheck);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheck(); });
 $('#openConfigBtn').onclick = () => post('/api/open-config').catch(err => notice(err.message, true));
 
 $('#langSel').onchange = e => post('/api/lang', { lang: e.target.value }).catch(err => notice(err.message, true));
