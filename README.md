@@ -76,7 +76,22 @@
 
 ## 지원 환경
 
-지금은 macOS 앱만 만들어요. 윈도우에서는 아직 앱을 만들지 않았어요(터미널 열기·경로 찾기가 맥 기준). 어떤 AI가 그 컴퓨터에 없으면 '설치 필요'로만 보이고, 나머지 AI끼리 토론해요.
+설치 파일(dmg)은 macOS용만 만들어요. 윈도우에서는 소스에서 바로 켜서 쓸 수 있어요(아래 '윈도우에서 쓰기'). 어떤 AI가 그 컴퓨터에 없으면 '설치 필요'로만 보이고, 나머지 AI끼리 토론해요.
+
+## 윈도우에서 쓰기
+
+설치 파일은 아직 없고, 소스에서 바로 켜요. [Node.js](https://nodejs.org)(22 이상)와 [Git](https://git-scm.com)이 필요해요.
+
+```
+git clone https://github.com/lagom777/toward-verity
+cd toward-verity
+npx pnpm@10.28.0 install
+npx pnpm@10.28.0 app
+```
+
+- `claude.exe`나 npm으로 깐 `gemini.cmd`처럼 확장자가 붙은 명령을 PATH와 흔한 설치 폴더에서 찾아요.
+- **로그인**·**설치** 버튼은 새 명령 창(cmd)을 열어요.
+- 못 찾으면 명령 창에서 `where claude`로 나온 위치를 **AI 연결**에 붙여 넣으세요.
 
 ## 비슷한 오픈소스와 다른 점
 

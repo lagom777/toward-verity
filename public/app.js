@@ -3,7 +3,7 @@ import { STRINGS, LANGS, t } from './i18n.js';
 const $ = s => document.querySelector(s);
 if (/Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform)) document.body.classList.add('electron-mac');
 const log = $('#log');
-const state = { programs: [], participants: [], messages: [], busy: false, configFile: '', shownSetup: false, lang: 'ko' };
+const state = { programs: [], participants: [], messages: [], busy: false, configFile: '', shownSetup: false, lang: 'ko', whichCmd: 'which' };
 const L = (key, vars) => t(state.lang, key, vars);
 
 // 화면 고정 문구를 고른 언어로 바꾼다.
@@ -300,7 +300,7 @@ function renderSetup() {
       link.onclick = e => {
         e.preventDefault();
         s.innerHTML = '';
-        s.append(L('pathHint1'), codeEl(`which ${a.cmd}`), L('pathHint2'));
+        s.append(L('pathHint1'), codeEl(`${state.whichCmd} ${a.cmd}`), L('pathHint2'));
         const input = document.createElement('input');
         input.placeholder = `/Users/…/${a.cmd}`;
         const save = document.createElement('button');
@@ -374,6 +374,7 @@ es.addEventListener('hello', e => {
   $('#idleSel').value = String(d.idleQuestionSec || 0);
   setBusy(d.busy);
   state.configFile = d.configFile || '';
+  state.whichCmd = d.whichCmd || 'which';
   renderAgents();
   if (!d.participants.some(a => a.available && a.auth !== 'needs-login') && !state.shownSetup) { state.shownSetup = true; openSetup(); }
 });

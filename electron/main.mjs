@@ -17,6 +17,7 @@ function createWindow() {
     minHeight: 480,
     title: '진리가 뭘까',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.loadURL(server.url);

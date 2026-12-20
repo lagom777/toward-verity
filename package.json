@@ -10,7 +10,7 @@
     "app": "electron .",
     "app:mock": "electron . --mock",
     "start": "node server.js",
-    "mock": "VERITY_MOCK=1 node server.js",
+    "mock": "node server.js --mock",
     "test": "node --test test/*.test.js",
     "dist": "electron-builder --mac",
     "dist:dir": "electron-builder --mac --dir"

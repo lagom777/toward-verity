@@ -72,7 +72,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     active: table.active.has(a.id), available: a.available, auth: a.auth || 'unknown',
   }));
   const state = () => ({ programs: publicPrograms(), participants: publicParticipants() });
-  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
+  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
 
   table.on('message', m => broadcast('message', m));
   table.on('typing', id => broadcast('typing', { agentId: id }));
@@ -231,7 +231,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
         const agent = programs.find(a => a.id === id);
         if (!agent) return send(404, { error: t(lang, 'errNoAgent') });
         const clean = String(p || '').trim();
-        if (!clean.startsWith('/') && !clean.startsWith('~/')) return send(400, { error: t(lang, 'errPathAbs') });
+        if (!path.isAbsolute(clean) && !clean.startsWith('~/')) return send(400, { error: t(lang, 'errPathAbs') });
         if (!which(clean)) return send(400, { error: t(lang, 'errPathNotFound') });
         updateUserAgent(id, { cmd: clean, enabled: undefined });
         await rescan();

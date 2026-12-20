@@ -27,7 +27,7 @@ test('모델 목록 읽기: 줄 단위·JSON', () => {
   assert.deepEqual(parseModelList(''), []);
 });
 
-test('앱 본체(.app/Contents/MacOS)와 이름이 다른 파일은 CLI로 치지 않는다', () => {
+test('앱 본체(.app/Contents/MacOS)와 이름이 다른 파일은 CLI로 치지 않는다', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(path.join(tmpdir(), 'tv-app-'));
   const macos = path.join(root, 'Muse.app', 'Contents', 'MacOS');
   mkdirSync(macos, { recursive: true });

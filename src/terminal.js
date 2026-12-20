@@ -1,5 +1,8 @@
 // 로그인·설치 명령을 사용자의 터미널 창에서 실행한다 (브라우저 로그인이 거기서 열린다).
 import { execFile, spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const appleScriptString = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 
@@ -11,6 +14,18 @@ export function runInTerminal(command) {
         '-e', `tell application "Terminal" to do script ${appleScriptString(command)}`,
         '-e', 'tell application "Terminal" to activate',
       ], err => resolve(err ? { ok: false, command } : { ok: true }));
+      return;
+    }
+    if (process.platform === 'win32') {
+      // 따옴표·파이프가 든 명령도 그대로 돌도록 임시 .cmd 파일에 적어서 새 명령 창에서 실행한다.
+      try {
+        const file = path.join(mkdtempSync(path.join(tmpdir(), 'toward-verity-run-')), 'run.cmd');
+        writeFileSync(file, `@echo off\r\n${command}\r\n`);
+        const child = spawn('cmd.exe', ['/d', '/c', 'start', '', 'cmd.exe', '/k', file], { detached: true, stdio: 'ignore' });
+        child.on('error', () => resolve({ ok: false, command }));
+        child.unref();
+        setTimeout(() => resolve({ ok: true }), 300);
+      } catch { resolve({ ok: false, command }); }
       return;
     }
     if (process.platform === 'linux') {

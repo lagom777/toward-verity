@@ -27,9 +27,18 @@ function runInLoginShell(script, timeoutMs = 12000) {
   return null;
 }
 
+/** 윈도우: 앱을 켠 뒤에 설치한 CLI도 "다시 찾기"로 보이게, 저장된 PATH(시스템+사용자)를 새로 읽는다. */
+function windowsPath() {
+  try {
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"],
+    { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    return (r.stdout || '').trim() || null;
+  } catch { return null; }
+}
+
 export function fixPath() {
-  if (process.platform === 'win32') return;
-  const shellPath = runInLoginShell(`printf "${MARK}%s${MARK}" "$PATH"`);
+  const shellPath = process.platform === 'win32' ? windowsPath() : runInLoginShell(`printf "${MARK}%s${MARK}" "$PATH"`);
   if (!shellPath) return;
   const merged = [...shellPath.split(path.delimiter), ...(process.env.PATH || '').split(path.delimiter)];
   process.env.PATH = [...new Set(merged.filter(Boolean))].join(path.delimiter);

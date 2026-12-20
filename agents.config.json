@@ -19,6 +19,7 @@
       "output": "json",
       "jsonField": "result",
       "install": "curl -fsSL https://claude.ai/install.sh | bash",
+      "installWin": "curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd",
       "login": "claude auth login",
       "status": {
         "args": [
@@ -105,6 +106,7 @@
       "promptVia": "arg",
       "output": "text",
       "install": "curl -fsSL https://dev.meta.ai/install.sh | bash",
+      "installWin": "irm https://dev.meta.ai/install.ps1 | iex",
       "login": "muse login",
       "paths": [
         "~/.muse/bin/muse",

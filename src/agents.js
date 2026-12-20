@@ -1,16 +1,22 @@
 // 각 AI를 "로그인된 CLI"로 부르는 어댑터. API 키를 쓰지 않는다.
 // 새 AI는 agents.config.json에 cmd/args만 추가하면 붙는다.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, accessSync, constants, readdirSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import { t } from '../public/i18n.js';
 
 // AI가 파일을 건드리지 못하게 빈 임시 폴더에서 실행한다.
 const SANDBOX_DIR = mkdtempSync(path.join(tmpdir(), 'toward-verity-'));
 
-const HOME = process.env.HOME || '';
+const WIN = process.platform === 'win32';
+const HOME = process.env.HOME || homedir();
 const expand = p => (p.startsWith('~/') ? path.join(HOME, p.slice(2)) : p);
+// 윈도우는 claude.exe·gemini.cmd처럼 확장자가 붙는다. 확장자 없는 이름이면 이 순서로 찾는다.
+const WIN_EXTS = ['.com', '.exe', '.bat', '.cmd'];
+const candidates = p => (WIN && !WIN_EXTS.includes(path.extname(p).toLowerCase()) ? WIN_EXTS.map(e => p + e) : [p]);
+const firstCli = p => candidates(p).find(isCliFile) || null;
+const isPath = cmd => cmd.includes('/') || (WIN && (cmd.includes('\\') || /^[a-z]:/i.test(cmd)));
 
 function isExec(p) {
   try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; }
@@ -23,11 +29,24 @@ function isExec(p) {
 export function isCliFile(p) {
   if (/\.app\/Contents\/MacOS\//.test(p)) return false;
   if (!isExec(p)) return false;
+  if (WIN) return true;
   try { return readdirSync(path.dirname(p)).includes(path.basename(p)); } catch { return false; }
 }
 
 // GUI로 연 앱에서도 찾을 수 있게, CLI가 흔히 깔리는 폴더를 더한다.
 function commonDirs() {
+  if (WIN) {
+    const { APPDATA, LOCALAPPDATA, ProgramFiles, NVM_SYMLINK } = process.env;
+    return [
+      APPDATA && path.join(APPDATA, 'npm'),
+      LOCALAPPDATA && path.join(LOCALAPPDATA, 'pnpm'),
+      LOCALAPPDATA && path.join(LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
+      LOCALAPPDATA && path.join(LOCALAPPDATA, 'Volta', 'bin'),
+      ProgramFiles && path.join(ProgramFiles, 'nodejs'),
+      NVM_SYMLINK,
+      ...['.local/bin', '.bun/bin', 'scoop/shims', '.antigravity/bin', '.muse/bin', '.meta/bin', '.claude/local'].map(d => path.join(HOME, d)),
+    ].filter(Boolean);
+  }
   const dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
   for (const d of ['.local/bin', '.npm-global/bin', '.volta/bin', '.bun/bin', '.yarn/bin', '.deno/bin',
     '.cargo/bin', 'Library/pnpm', '.antigravity/bin', '.muse/bin', '.meta/bin', '.claude/local', 'bin']) {
@@ -50,16 +69,47 @@ function commonDirs() {
  */
 export function which(cmd, { paths = [], shellFound = {} } = {}) {
   if (!cmd) return null;
-  if (cmd.includes('/')) return isCliFile(expand(cmd)) ? expand(cmd) : null;
-  for (const p of paths.map(expand)) if (isCliFile(p)) return p;
+  if (isPath(cmd) || cmd.startsWith('~/')) return firstCli(expand(cmd));
+  for (const p of paths.map(expand)) { const f = firstCli(p); if (f) return f; }
   if (shellFound[cmd] && isCliFile(shellFound[cmd])) return shellFound[cmd];
   const dirs = [...(process.env.PATH || '').split(path.delimiter), ...commonDirs()];
   for (const d of dirs) {
     if (!d) continue;
-    const p = path.join(d, cmd);
-    if (isCliFile(p)) return p;
+    const f = firstCli(path.join(d, cmd));
+    if (f) return f;
   }
   return null;
+}
+
+// ---- 윈도우에서 실행하기 ----
+/** npm·pnpm이 만든 .cmd 파일에서 실제로 실행하는 대상(스크립트나 exe)의 경로를 읽는다. 못 읽으면 null. */
+export function shimTarget(text) {
+  const m = /"%~?dp0%?\\?([^"]+)"\s*%\*/i.exec(text) || /"([a-z]:\\[^"]+)"\s*%\*/i.exec(text);
+  return m ? m[1] : null;
+}
+
+/**
+ * 실제로 띄울 파일과 인자를 정한다. 반환: { file, args } 또는 null(띄울 수 없음).
+ * 윈도우의 .cmd는 Node가 셸 없이 못 띄우고, 셸을 거치면 프롬프트의 따옴표·줄바꿈이 깨지거나 명령으로 실행될 수 있다.
+ * 그래서 .cmd가 가리키는 스크립트를 node로 직접 띄운다.
+ */
+export function launchSpec(bin, args) {
+  if (!WIN || !/\.(cmd|bat)$/i.test(bin)) return { file: bin, args };
+  let rel;
+  try { rel = shimTarget(readFileSync(bin, 'utf8')); } catch { return null; }
+  if (!rel) return null;
+  const target = path.resolve(path.dirname(bin), rel);
+  if (!isExec(target)) return null;
+  if (!/\.[cm]?js$/i.test(target)) return { file: target, args };
+  const local = path.join(path.dirname(bin), 'node.exe');
+  const node = isExec(local) ? local : which('node');
+  return node ? { file: node, args: [target, ...args] } : null;
+}
+
+/** 윈도우는 kill이 자식의 자식을 남기므로 프로세스 트리째로 끝낸다. */
+function killTree(child) {
+  if (WIN && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  else child.kill('SIGTERM');
 }
 
 export const MODEL_RE = /^[A-Za-z0-9._:\/@-]{1,80}$/;
@@ -123,11 +173,15 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
   if (!bin) {
     return { promise: Promise.reject(new Error(t(lang, 'notFound', { cmd: agent.cmd }))), cancel() {} };
   }
-  const args = buildArgs(agent, prompt);
-  const child = spawn(bin, args, {
+  const run = launchSpec(bin, buildArgs(agent, prompt));
+  if (!run) {
+    return { promise: Promise.reject(new Error(t(lang, 'cantRun', { name: agent.name, file: bin }))), cancel() {} };
+  }
+  const child = spawn(run.file, run.args, {
     cwd: SANDBOX_DIR,
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...(agent.env || {}) },
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
   let out = '';
   let err = '';
@@ -140,7 +194,7 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
   const promise = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       killed = true;
-      child.kill('SIGTERM');
+      killTree(child);
       reject(new Error(t(lang, 'timeout', { name: agent.name, sec: timeoutSec })));
     }, timeoutSec * 1000);
     child.on('error', e => { clearTimeout(timer); reject(e); });
@@ -154,7 +208,7 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
       try { resolve(extractText(out, agent)); } catch (e) { reject(new Error(`${agent.name}: ${e.message}`)); }
     });
   });
-  return { promise, cancel() { killed = true; child.kill('SIGTERM'); } };
+  return { promise, cancel() { killed = true; killTree(child); } };
 }
 
 // ---- 테스트·데모용 가짜 AI (CLI 없이 화면과 흐름을 확인) ----
@@ -242,11 +296,13 @@ export function checkAuth(agent, { timeoutSec = 10 } = {}) {
     let out = '';
     let done = false;
     const finish = v => { if (!done) { done = true; resolve(v); } };
+    const run = launchSpec(agent.resolved, agent.status.args);
+    if (!run) return finish('unknown');
     let child;
     try {
-      child = spawn(agent.resolved, agent.status.args, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' } });
+      child = spawn(run.file, run.args, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' }, windowsHide: true });
     } catch { return finish('unknown'); }
-    const timer = setTimeout(() => { child.kill('SIGTERM'); finish('unknown'); }, timeoutSec * 1000);
+    const timer = setTimeout(() => { killTree(child); finish('unknown'); }, timeoutSec * 1000);
     child.stdout.on('data', d => { out += d; });
     child.on('error', () => { clearTimeout(timer); finish('unknown'); });
     child.on('close', code => {
@@ -289,11 +345,13 @@ export function listModels(agent, { timeoutSec = 20 } = {}) {
   if (!agent.resolved || !agent.modelsCmd) return Promise.resolve(agent.models || []);
   return new Promise(resolve => {
     let out = '';
+    const run = launchSpec(agent.resolved, agent.modelsCmd);
+    if (!run) return resolve(agent.models || []);
     let child;
     try {
-      child = spawn(agent.resolved, agent.modelsCmd, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1', ...(agent.env || {}) } });
+      child = spawn(run.file, run.args, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1', ...(agent.env || {}) }, windowsHide: true });
     } catch { return resolve(agent.models || []); }
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutSec * 1000);
+    const timer = setTimeout(() => killTree(child), timeoutSec * 1000);
     child.stdout.on('data', d => { out += d; });
     child.on('error', () => { clearTimeout(timer); resolve(agent.models || []); });
     child.on('close', () => { clearTimeout(timer); const l = parseModelList(out); resolve(l.length ? l : (agent.models || [])); });

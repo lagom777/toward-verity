@@ -25,6 +25,8 @@ export function loadConfig() {
   // 새 버전에서 추가된 기본 AI는 사용자 설정에 없어도 보여 준다 (끄려면 enabled: false로 적기).
   const have = new Set(cfg.agents.map(a => a.id));
   for (const a of defaults.agents) if (!have.has(a.id)) cfg.agents.push(a);
+  // 윈도우는 설치 명령이 다르다 (installWin이 있으면 그걸 쓴다).
+  if (process.platform === 'win32') for (const a of cfg.agents) if (a.installWin !== undefined) a.install = a.installWin;
   return { ...defaults, ...cfg, file };
 }
 

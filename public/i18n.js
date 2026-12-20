@@ -35,9 +35,9 @@ export const STRINGS = {
     errEmpty: '빈 메시지예요', errNoAgents: '대화할 AI가 없어요. 위쪽 "AI 연결"에서 설치·로그인을 확인해 주세요.',
     errNoCommand: '실행할 명령이 없어요', errInstallManual: '이 AI는 안내를 따라 직접 설치해 주세요', errNoAgent: '없는 AI예요',
     errNoModel: '이 AI는 모델을 고를 수 없어요', errBadModel: '모델 이름에 쓸 수 없는 글자가 있어요',
-    errPathAbs: '/로 시작하는 전체 경로를 넣어 주세요', errPathNotFound: '그 위치에서 실행할 수 있는 파일을 못 찾았어요',
+    errPathAbs: '전체 경로를 넣어 주세요', errPathNotFound: '그 위치에서 실행할 수 있는 파일을 못 찾았어요',
     needLogin: "{name}: 로그인이 필요해요. 위쪽 'AI 연결'에서 로그인을 눌러 주세요.", skipAgent: '{msg} (이번엔 {name} 빼고 이어 갈게요)',
-    notFound: '{cmd} 명령을 찾을 수 없어요. 설치·로그인을 확인해 주세요.', timeout: '{name}: {sec}초 안에 답이 없었어요', stopped: '중단됨', cliError: 'CLI가 오류를 냈어요',
+    notFound: '{cmd} 명령을 찾을 수 없어요. 설치·로그인을 확인해 주세요.', timeout: '{name}: {sec}초 안에 답이 없었어요', stopped: '중단됨', cantRun: '{name}: {file} 파일을 직접 실행할 수 없어요. AI 연결에서 .exe 위치를 지정해 주세요.', cliError: 'CLI가 오류를 냈어요',
   },
   en: {
     partTitle: 'Participants', programsTitle: 'AI programs', addChip: '+ Participant', addBtn: 'Add', removeTitle: 'Remove', pickProgram: 'Program',
@@ -70,9 +70,9 @@ export const STRINGS = {
     errEmpty: 'The message is empty', errNoAgents: 'No AI is available. Check install and login in "AI setup" at the top.',
     errNoCommand: 'No command to run', errInstallManual: 'Please install this AI by following its guide', errNoAgent: 'Unknown AI',
     errNoModel: "This AI's model can't be chosen", errBadModel: 'The model name has characters that are not allowed',
-    errPathAbs: 'Enter a full path starting with /', errPathNotFound: "Couldn't find a runnable file at that location",
+    errPathAbs: 'Enter the full path', errPathNotFound: "Couldn't find a runnable file at that location",
     needLogin: '{name}: needs a login. Click Log in under "AI setup" at the top.', skipAgent: '{msg} (continuing without {name} this round)',
-    notFound: "Can't find the {cmd} command. Check that it's installed and logged in.", timeout: '{name}: no answer within {sec} seconds', stopped: 'Stopped', cliError: 'The CLI reported an error',
+    notFound: "Can't find the {cmd} command. Check that it's installed and logged in.", timeout: '{name}: no answer within {sec} seconds', stopped: 'Stopped', cantRun: "{name}: can't run {file} directly. Set the .exe location in AI setup.", cliError: 'The CLI reported an error',
   },
   ja: {
     partTitle: '討論の参加者', programsTitle: 'AIプログラム', addChip: '+ 参加者', addBtn: '追加', removeTitle: '外す', pickProgram: 'プログラム',
@@ -105,9 +105,9 @@ export const STRINGS = {
     errEmpty: 'メッセージが空です', errNoAgents: '話せるAIがありません。上の「AI接続」でインストールとログインを確認してください。',
     errNoCommand: '実行するコマンドがありません', errInstallManual: 'このAIは案内に従って手動でインストールしてください', errNoAgent: '存在しないAIです',
     errNoModel: 'このAIはモデルを選べません', errBadModel: 'モデル名に使えない文字があります',
-    errPathAbs: '/で始まるフルパスを入力してください', errPathNotFound: 'その場所に実行できるファイルが見つかりませんでした',
+    errPathAbs: 'フルパスを入力してください', errPathNotFound: 'その場所に実行できるファイルが見つかりませんでした',
     needLogin: '{name}: ログインが必要です。上の「AI接続」でログインを押してください。', skipAgent: '{msg}（今回は{name}を外して続けます）',
-    notFound: '{cmd} コマンドが見つかりません。インストールとログインを確認してください。', timeout: '{name}: {sec}秒以内に返答がありませんでした', stopped: '中断しました', cliError: 'CLIがエラーを返しました',
+    notFound: '{cmd} コマンドが見つかりません。インストールとログインを確認してください。', timeout: '{name}: {sec}秒以内に返答がありませんでした', stopped: '中断しました', cantRun: '{name}: {file} を直接実行できません。AI接続で .exe の場所を指定してください。', cliError: 'CLIがエラーを返しました',
   },
   zh: {
     partTitle: '讨论参与者', programsTitle: 'AI程序', addChip: '+ 参与者', addBtn: '添加', removeTitle: '移除', pickProgram: '程序',
@@ -140,9 +140,9 @@ export const STRINGS = {
     errEmpty: '消息是空的', errNoAgents: '没有可对话的AI。请在上方“AI连接”里检查安装和登录。',
     errNoCommand: '没有可执行的命令', errInstallManual: '请按照说明手动安装这个AI', errNoAgent: '没有这个AI',
     errNoModel: '这个AI不能选择模型', errBadModel: '模型名称里有不允许的字符',
-    errPathAbs: '请输入以/开头的完整路径', errPathNotFound: '在那个位置没找到可执行的文件',
+    errPathAbs: '请输入完整路径', errPathNotFound: '在那个位置没找到可执行的文件',
     needLogin: '{name}：需要登录。请在上方“AI连接”里点登录。', skipAgent: '{msg}（这一轮先不叫{name}）',
-    notFound: '找不到 {cmd} 命令。请检查安装和登录。', timeout: '{name}：{sec}秒内没有回答', stopped: '已中断', cliError: 'CLI返回了错误',
+    notFound: '找不到 {cmd} 命令。请检查安装和登录。', timeout: '{name}：{sec}秒内没有回答', stopped: '已中断', cantRun: '{name}：无法直接运行 {file}。请在AI连接中指定 .exe 的位置。', cliError: 'CLI返回了错误',
   },
 };
 
