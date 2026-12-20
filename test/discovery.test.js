@@ -67,6 +67,10 @@ test('제미나이는 기본으로 켜져 있고, 사용자 설정은 바꾼 값
   assert.notEqual(loadConfig().agents.find(a => a.id === 'gemini').enabled, false);
   const saved = JSON.parse(readFileSync(path.join(process.env.VERITY_HOME, 'agents.json'), 'utf8'));
   assert.equal(saved.agents.find(a => a.id === 'gemini').enabled, undefined);
+  // 기본값이 꺼짐인 코덱스는 true를 적어야 켜진다 (값을 지우기만 하면 기본값 false가 남는다).
+  assert.equal(loadConfig().agents.find(a => a.id === 'codex').enabled, false);
+  updateUserAgent('codex', { enabled: true });
+  assert.equal(loadConfig().agents.find(a => a.id === 'codex').enabled, true);
 });
 
 test('npm·pnpm이 만든 .cmd에서 실행 대상을 읽는다', () => {

@@ -221,7 +221,8 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       if (req.method === 'POST' && url.pathname === '/api/enable') {
         const { id, enabled } = await readBody(req);
         if (!programs.some(a => a.id === id)) return send(404, { error: t(lang, 'errNoAgent') });
-        updateUserAgent(id, { enabled: enabled ? undefined : false });
+        // 기본값이 꺼짐인 AI(코덱스)도 켜지도록, 켤 때는 true를 적는다.
+        updateUserAgent(id, { enabled: enabled ? true : false });
         await rescan();
         return send(200, { ok: true });
       }
@@ -233,7 +234,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
         const clean = String(p || '').trim();
         if (!path.isAbsolute(clean) && !clean.startsWith('~/')) return send(400, { error: t(lang, 'errPathAbs') });
         if (!which(clean)) return send(400, { error: t(lang, 'errPathNotFound') });
-        updateUserAgent(id, { cmd: clean, enabled: undefined });
+        updateUserAgent(id, { cmd: clean, enabled: true });
         await rescan();
         return send(200, { ok: true });
       }

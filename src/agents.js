@@ -164,6 +164,17 @@ export function extractText(raw, agent) {
 }
 
 /**
+ * 로그인이 풀린 CLI는 답 대신 "브라우저에서 인증 페이지를 열까요? [Y/n]" 같은 물음을 찍고 입력을 기다린다 (제미나이).
+ * 그런 물음으로 끝난 출력이면 그 줄을 돌려준다. 아니면 null.
+ */
+const ASKING = /\[y\/n\]:?\s*$|opening authentication page/i;
+export function waitingPrompt(text) {
+  const s = String(text || '');
+  if (s.length > 2000 || !ASKING.test(s)) return null;
+  return s.trim().split('\n').pop().trim();
+}
+
+/**
  * CLI 하나를 실행해 답을 받는다. 반환: { promise, cancel }
  */
 export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) {
@@ -186,8 +197,9 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
   let out = '';
   let err = '';
   let killed = false;
-  child.stdout.on('data', d => { out += d; });
-  child.stderr.on('data', d => { err += d; });
+  let giveUpIfAsking = () => {};
+  child.stdout.on('data', d => { out += d; giveUpIfAsking(out); });
+  child.stderr.on('data', d => { err += d; giveUpIfAsking(err); });
   if (agent.promptVia === 'stdin') child.stdin.write(prompt);
   child.stdin.end();
 
@@ -197,6 +209,15 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
       killTree(child);
       reject(new Error(t(lang, 'timeout', { name: agent.name, sec: timeoutSec })));
     }, timeoutSec * 1000);
+    // 입력을 기다리는 CLI는 답할 수 없으니, 제한 시간까지 멈춰 있지 않고 바로 끝낸다.
+    giveUpIfAsking = text => {
+      const line = killed ? null : waitingPrompt(text);
+      if (!line) return;
+      killed = true;
+      clearTimeout(timer);
+      killTree(child);
+      reject(new Error(`${agent.name}: ${line}`));
+    };
     child.on('error', e => { clearTimeout(timer); reject(e); });
     child.on('close', code => {
       clearTimeout(timer);

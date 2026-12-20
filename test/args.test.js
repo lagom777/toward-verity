@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { buildArgs, errorText, parseModelList, isCliFile, which, runAgent } from '../src/agents.js';
+import { buildArgs, errorText, parseModelList, isCliFile, which, runAgent, waitingPrompt, isAuthError } from '../src/agents.js';
 
 test('모델을 고르면 모델 인자가 프롬프트 앞에 들어가고, 안 고르면 그대로', () => {
   const muse = { args: ['exec', '--max-model-steps', '4', '{prompt}'], modelArgs: ['--model', '{model}'] };
@@ -52,4 +52,18 @@ test('AI별 환경 변수(예: 제미나이 폴더 신뢰)가 실행에 전달�
   const cfg = JSON.parse(readFileSync(new URL('../agents.config.json', import.meta.url)));
   assert.equal(cfg.agents.find(a => a.id === 'gemini').env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
   assert.ok(!cfg.agents.find(a => a.id === 'muse').paths.some(p => p.includes('.app/')));
+});
+
+test('로그인 물음을 찍고 입력을 기다리는 CLI는 제한 시간까지 기다리지 않고 바로 끝낸다', async () => {
+  assert.equal(waitingPrompt('\nOpening authentication page in your browser. Do you want to continue? [Y/n]: '),
+    'Opening authentication page in your browser. Do you want to continue? [Y/n]:');
+  assert.equal(waitingPrompt('{"response":"물은 가시광선을 거의 흡수하지 않아요."}\n'), null);
+  const dir = mkdtempSync(path.join(tmpdir(), 'tv-ask-'));
+  const script = path.join(dir, 'ask-cli.mjs');
+  // 로그인이 풀린 제미나이 흉내: 물음만 찍고 끝나지 않는다.
+  writeFileSync(script, "process.stdout.write('\\nOpening authentication page in your browser. Do you want to continue? [Y/n]: '); setInterval(() => {}, 1000);\n");
+  const agent = { name: '제미나이', resolved: process.execPath, args: [script, '{prompt}'], promptVia: 'arg', output: 'json', jsonField: 'response' };
+  const started = Date.now();
+  await assert.rejects(runAgent(agent, 'hi', { timeoutSec: 30 }).promise, e => /^제미나이: Opening authentication page/.test(e.message) && isAuthError(e.message));
+  assert.ok(Date.now() - started < 10000);
 });
