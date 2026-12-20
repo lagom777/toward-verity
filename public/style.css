@@ -78,3 +78,8 @@ body.electron-mac header button, body.electron-mac header .chip { -webkit-app-re
 #setupList .state.warn { color: #c4831f; }
 #setupList .row button.small { margin-left: 6px; }
 #setupList .step:empty { display: none; }
+
+#setupList .step.path { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+#setupList .step a { color: var(--accent); }
+#setupList .step input { font: 12px ui-monospace, Menlo, monospace; padding: 3px 6px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--bg); color: var(--text); width: 220px; margin: 4px 4px 0 0; }

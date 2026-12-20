@@ -15,13 +15,14 @@
    - **로그인** 버튼: 터미널 창이 열리고 그 AI의 로그인(브라우저 로그인)이 시작돼요. 마치고 앱으로 돌아오면 자동으로 다시 확인해요.
    - **설치** 버튼: 설치 명령이 정해진 AI는 터미널에서 바로 설치돼요.
    - 이미 맥에 로그인해 둔 AI는 그 로그인을 그대로 써요. API 키는 필요 없어요.
+   - 앱은 터미널과 같은 경로(nvm 등 포함)에서 AI를 찾아요. 깔려 있는데 '설치 필요'로 나오면 **위치 직접 지정**에 터미널의 `which 명령` 결과를 붙여 넣으세요.
 
 | AI | 설치 | 로그인 |
 |---|---|---|
 | 클로드 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
 | 안티그래비티 | Antigravity 설치 안내대로 `agy` 설치 | `agy login` |
 | 뮤즈 (메타, Muse Code) | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
-| 제미나이 (기본 꺼짐) | `npm install -g @google/gemini-cli` | 터미널에서 `gemini` |
+| 제미나이 | `npm install -g @google/gemini-cli` | 터미널에서 `gemini` |
 | 코덱스 (기본 꺼짐) | `npm install -g @openai/codex` | `codex login` |
 
 > 뮤즈는 메타의 Muse Code CLI(`muse exec`)로 불러요. 데스크톱 앱 창은 직접 부를 수 없어서예요. Muse Code는 메타 쪽 요금(사용량 또는 Muse Code 요금제)이 따로 들 수 있어요.

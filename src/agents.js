@@ -1,24 +1,52 @@
 // 각 AI를 "로그인된 CLI"로 부르는 어댑터. API 키를 쓰지 않는다.
 // 새 AI는 agents.config.json에 cmd/args만 추가하면 붙는다.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, accessSync, constants } from 'node:fs';
+import { mkdtempSync, accessSync, constants, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 // AI가 파일을 건드리지 못하게 빈 임시 폴더에서 실행한다.
 const SANDBOX_DIR = mkdtempSync(path.join(tmpdir(), 'toward-verity-'));
 
-export function which(cmd) {
-  if (cmd.includes('/')) {
-    try { accessSync(cmd, constants.X_OK); return cmd; } catch { return null; }
+const HOME = process.env.HOME || '';
+const expand = p => (p.startsWith('~/') ? path.join(HOME, p.slice(2)) : p);
+
+function isExec(p) {
+  try { accessSync(p, constants.X_OK); return statSync(p).isFile(); } catch { return false; }
+}
+
+// GUI로 연 앱에서도 찾을 수 있게, CLI가 흔히 깔리는 폴더를 더한다.
+function commonDirs() {
+  const dirs = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
+  for (const d of ['.local/bin', '.npm-global/bin', '.volta/bin', '.bun/bin', '.yarn/bin', '.deno/bin',
+    '.cargo/bin', 'Library/pnpm', '.antigravity/bin', '.muse/bin', '.meta/bin', '.claude/local', 'bin']) {
+    dirs.push(path.join(HOME, d));
   }
-  const dirs = (process.env.PATH || '').split(path.delimiter);
-  // macOS에서 GUI로 실행해도 찾을 수 있게 흔한 경로를 더한다.
-  dirs.push('/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME || '', '.local/bin'),
-    path.join(process.env.HOME || '', '.npm-global/bin'), path.join(process.env.HOME || '', '.antigravity/bin'));
+  // nvm·fnm으로 깐 node의 전역 명령 (gemini·codex 같은 npm 설치가 여기에 들어간다)
+  for (const base of ['.nvm/versions/node', 'Library/Application Support/fnm/node-versions', '.fnm/node-versions']) {
+    try {
+      for (const v of readdirSync(path.join(HOME, base)).sort().reverse()) {
+        dirs.push(path.join(HOME, base, v, 'bin'), path.join(HOME, base, v, 'installation', 'bin'));
+      }
+    } catch { /* 없음 */ }
+  }
+  return dirs;
+}
+
+/**
+ * 명령의 실제 위치를 찾는다.
+ * 순서: 전체 경로 → 설정의 paths 후보 → 터미널이 찾은 위치(shellFound) → PATH → 흔한 폴더
+ */
+export function which(cmd, { paths = [], shellFound = {} } = {}) {
+  if (!cmd) return null;
+  if (cmd.includes('/')) return isExec(expand(cmd)) ? expand(cmd) : null;
+  for (const p of paths.map(expand)) if (isExec(p)) return p;
+  if (shellFound[cmd] && isExec(shellFound[cmd])) return shellFound[cmd];
+  const dirs = [...(process.env.PATH || '').split(path.delimiter), ...commonDirs()];
   for (const d of dirs) {
+    if (!d) continue;
     const p = path.join(d, cmd);
-    try { accessSync(p, constants.X_OK); return p; } catch { /* next */ }
+    if (isExec(p)) return p;
   }
   return null;
 }

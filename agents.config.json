@@ -27,7 +27,11 @@
         ],
         "jsonField": "loggedIn",
         "expiresField": "loginExpiresAt"
-      }
+      },
+      "paths": [
+        "~/.claude/local/claude",
+        "~/.local/bin/claude"
+      ]
     },
     {
       "id": "antigravity",
@@ -66,7 +70,14 @@
       "promptVia": "arg",
       "output": "text",
       "install": "curl -fsSL https://dev.meta.ai/install.sh | bash",
-      "login": "muse login"
+      "login": "muse login",
+      "paths": [
+        "~/.muse/bin/muse",
+        "~/.meta/bin/muse",
+        "~/.local/bin/muse",
+        "/Applications/Muse.app/Contents/Resources/bin/muse",
+        "/Applications/Muse.app/Contents/MacOS/muse"
+      ]
     },
     {
       "id": "gemini",
@@ -82,7 +93,6 @@
       "promptVia": "arg",
       "output": "json",
       "jsonField": "response",
-      "enabled": false,
       "install": "npm install -g @google/gemini-cli",
       "login": "gemini"
     },

@@ -107,7 +107,39 @@ function renderSetup() {
       s.append('설치 후 로그인: ', codeEl(a.login));
       li.append(s);
     }
-    if (a.disabled) note.textContent = '설정 파일에서 이 AI의 "enabled": false를 지우면 켜져요.';
+    if (a.disabled) {
+      const btn = document.createElement('button');
+      btn.className = 'small'; btn.textContent = '켜기';
+      btn.onclick = () => post('/api/enable', { id: a.id, enabled: true }).catch(err => { note.textContent = err.message; });
+      row.appendChild(btn);
+    }
+    if (a.available && a.path) {
+      const s = document.createElement('div');
+      s.className = 'step path';
+      s.textContent = a.path;
+      li.append(s);
+    }
+    // 설치했는데도 못 찾으면: 터미널에서 `which 명령`으로 나온 위치를 직접 넣는다.
+    if (!a.available && !a.disabled) {
+      const s = document.createElement('div');
+      s.className = 'step';
+      const link = document.createElement('a');
+      link.href = '#'; link.textContent = '이미 깔려 있나요? 위치 직접 지정';
+      link.onclick = e => {
+        e.preventDefault();
+        s.innerHTML = '';
+        s.append('터미널에서 ', codeEl(`which ${a.cmd}`), ' 결과를 붙여 넣으세요 ');
+        const input = document.createElement('input');
+        input.placeholder = `/Users/…/${a.cmd}`;
+        const save = document.createElement('button');
+        save.className = 'small'; save.textContent = '저장';
+        save.onclick = () => post('/api/set-path', { id: a.id, path: input.value }).catch(err => { note.textContent = err.message; });
+        s.append(input, save);
+        input.focus();
+      };
+      s.append(link);
+      li.append(s);
+    }
     li.append(note);
     list.appendChild(li);
   }

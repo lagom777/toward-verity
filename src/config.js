@@ -28,11 +28,29 @@ export function loadConfig() {
   return { ...defaults, ...cfg, file };
 }
 
-/** 사용자 설정 파일이 없으면 기본값을 복사해 만든다. 경로를 돌려준다. */
+const USER_TEMPLATE = {
+  _설명: '여기 적은 값만 기본값 위에 덮어써요. AI 하나를 바꾸려면 agents에 { "id": "claude", "cmd": "/전체/경로/claude" }처럼 바꿀 것만 적으세요. 새 AI는 cmd·args까지 모두 적어요.',
+  agents: [],
+};
+
+/** 사용자 설정 파일이 없으면 빈 덮어쓰기 파일을 만든다. 경로를 돌려준다. */
 export function ensureUserConfig() {
   if (!existsSync(USER_CONFIG)) {
     mkdirSync(USER_DIR, { recursive: true });
-    writeFileSync(USER_CONFIG, readFileSync(DEFAULT_CONFIG, 'utf8'));
+    writeFileSync(USER_CONFIG, JSON.stringify(USER_TEMPLATE, null, 2) + '\n');
   }
   return USER_CONFIG;
+}
+
+/** 사용자 설정에서 AI 하나의 값을 바꾼다 (예: 켜기, 직접 고른 경로). */
+export function updateUserAgent(id, patch) {
+  const file = ensureUserConfig();
+  const cfg = JSON.parse(readFileSync(file, 'utf8'));
+  cfg.agents = cfg.agents || [];
+  let entry = cfg.agents.find(a => a.id === id);
+  if (!entry) { entry = { id }; cfg.agents.push(entry); }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) delete entry[k]; else entry[k] = v;
+  }
+  writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
 }

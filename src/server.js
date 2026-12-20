@@ -7,15 +7,17 @@ import { execFile } from 'node:child_process';
 import { which, MOCK_AGENTS, checkAuth } from './agents.js';
 import { runInTerminal } from './terminal.js';
 import { Roundtable } from './roundtable.js';
-import { loadConfig, ensureUserConfig } from './config.js';
-import { fixPath } from './env.js';
+import { loadConfig, ensureUserConfig, updateUserAgent } from './config.js';
+import { fixPath, shellWhich } from './env.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 function detectAgents(config, mock) {
+  // 터미널에서 찾히는 위치를 한 번에 물어본다 (nvm 등 앱에서 안 보이는 곳 포함).
+  const shellFound = mock ? {} : shellWhich(config.agents.filter(a => a.cmd && !a.cmd.includes('/')).map(a => a.cmd));
   return (mock ? MOCK_AGENTS : config.agents).map(a => {
-    const resolved = a.mock ? 'mock' : (a.enabled === false ? null : which(a.cmd));
+    const resolved = a.mock ? 'mock' : (a.enabled === false ? null : which(a.cmd, { paths: a.paths || [], shellFound }));
     return { ...a, resolved, available: Boolean(resolved) };
   });
 }
@@ -53,6 +55,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     available: a.available, active: table.active.has(a.id), disabled: a.enabled === false,
     install: a.install || '', login: a.login || '',
     auth: a.auth || 'unknown',
+    path: a.available && !a.mock ? a.resolved : '',
     canRunInstall: /^(curl|npm|brew|pnpm) /.test(a.install || ''),
   }));
   const hello = () => ({ agents: publicAgents(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
@@ -130,6 +133,25 @@ export async function startServer({ port, mock = false, log = console.log } = {}
         if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: '이 AI는 안내를 따라 직접 설치해 주세요' });
         const r = await runInTerminal(command);
         return send(200, r);
+      }
+      if (req.method === 'POST' && url.pathname === '/api/enable') {
+        const { id, enabled } = await readBody(req);
+        if (!table.agents.some(a => a.id === id)) return send(404, { error: '없는 AI예요' });
+        updateUserAgent(id, { enabled: enabled ? undefined : false });
+        await rescan();
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/set-path') {
+        // 터미널에서 `which muse`로 나온 경로를 붙여 넣으면 그 위치를 쓴다.
+        const { id, path: p } = await readBody(req);
+        const agent = table.agents.find(a => a.id === id);
+        if (!agent) return send(404, { error: '없는 AI예요' });
+        const clean = String(p || '').trim();
+        if (!clean.startsWith('/') && !clean.startsWith('~/')) return send(400, { error: '/로 시작하는 전체 경로를 넣어 주세요' });
+        if (!which(clean)) return send(400, { error: '그 위치에서 실행할 수 있는 파일을 못 찾았어요' });
+        updateUserAgent(id, { cmd: clean, enabled: undefined });
+        await rescan();
+        return send(200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/agent') {
         const { id, active } = await readBody(req);
