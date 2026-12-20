@@ -372,6 +372,10 @@ function addMessage(m) {
   text.textContent = m.text;
   body.appendChild(text);
   el.appendChild(body);
+  const copy = document.createElement('button');
+  copy.className = 'copy'; copy.type = 'button'; copy.textContent = '⧉'; copy.title = L('copyOne');
+  copy.onclick = () => navigator.clipboard?.writeText(m.text).then(() => flash(copy, '✓'));
+  el.appendChild(copy);
   log.appendChild(el);
   log.scrollTop = log.scrollHeight;
 }
@@ -453,11 +457,75 @@ $('#stopBtn').onclick = () => post('/api/stop');
 $('#newSessionBtn').onclick = () => post('/api/reset').catch(err => notice(err.message, true));
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
 $('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
+// ---- 복사·이미지 ----
+function flash(btn, text) { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 900); }
+const asMarkdown = () => [`# ${L('title')}`, '', ...state.messages.map(m => `**${m.role === 'user' ? L('me') : m.name}**: ${m.text}\n`)].join('\n');
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+$('#copyBtn').onclick = () => {
+  if (!state.messages.length) return notice(L('nothingYet'));
+  navigator.clipboard?.writeText(state.messages.map(m => `${m.role === 'user' ? L('me') : m.name}: ${m.text}`).join('\n\n'))
+    .then(() => flash($('#copyBtn'), L('copied'))).catch(err => notice(err.message, true));
+};
+
+/**
+ * 토론 전체를 PNG로 만든다 (화면에 안 보이는 위쪽 대화까지).
+ * 말풍선들을 복사해 SVG 안에 넣고 그림으로 그린다. 바깥 파일을 쓰지 않으니 스타일은 글자로 넣는다.
+ */
+async function discussionPng() {
+  const css = await fetch('style.css').then(r => r.text());
+  const root = getComputedStyle(document.documentElement);
+  const vars = ['--bg', '--panel', '--text', '--muted', '--border', '--user', '--user-text', '--accent'].map(v => `${v}:${root.getPropertyValue(v)}`).join(';');
+  const width = 720;
+  const box = document.createElement('div');
+  box.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+  box.style.cssText = `${vars};width:${width}px;padding:20px;display:flex;flex-direction:column;gap:12px;background:var(--bg);color:var(--text);font:${getComputedStyle(document.body).font}`;
+  const h = document.createElement('div');
+  h.style.cssText = 'font-size:17px;font-weight:700;margin-bottom:4px';
+  h.textContent = L('title');
+  box.append(h);
+  for (const el of log.querySelectorAll('.msg')) { const c = el.cloneNode(true); c.querySelector('.copy')?.remove(); box.append(c); }
+  const style = document.createElement('style');
+  style.textContent = css;
+  box.prepend(style);
+  // 높이를 재려고 잠깐 화면 밖에 붙인다.
+  box.style.position = 'fixed'; box.style.left = '-10000px'; box.style.top = '0';
+  document.body.append(box);
+  const height = Math.ceil(box.getBoundingClientRect().height);
+  box.remove();
+  box.style.position = ''; box.style.left = ''; box.style.top = '';
+  const xml = new XMLSerializer().serializeToString(box);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
+  const img = new Image();
+  await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('image')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  const scale = 2; // 글자가 또렷하게
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale; canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.drawImage(img, 0, 0);
+  return new Promise((ok, fail) => canvas.toBlob(b => (b ? ok(b) : fail(new Error('image'))), 'image/png'));
+}
+
+$('#shotBtn').onclick = async () => {
+  if (!state.messages.length) return notice(L('nothingYet'));
+  try {
+    const png = await discussionPng();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(png);
+    a.download = `toward-verity-${stamp()}.png`;
+    a.click();
+    let copied = false;
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); copied = true; } catch { /* 복사는 안 돼도 저장은 됨 */ }
+    notice(L(copied ? 'shotDone' : 'shotSaved'));
+  } catch (err) { notice(err.message, true); }
+};
+
 $('#exportBtn').onclick = () => {
-  const md = [`# ${L('title')}`, '', ...state.messages.map(m => `**${m.role === 'user' ? L('me') : m.name}**: ${m.text}\n`)].join('\n');
+  const md = asMarkdown();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-  a.download = `toward-verity-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md`;
+  a.download = `toward-verity-${stamp()}.md`;
   a.click();
 };
 
