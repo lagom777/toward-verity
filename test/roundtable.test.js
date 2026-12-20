@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPrompt, cleanReply, splitAgree, normFollowUps, Roundtable } from '../src/roundtable.js';
+import { buildPrompt, cleanReply, splitAgree, normFollowUps, buildSummaryPrompt, cleanSummary, Roundtable } from '../src/roundtable.js';
+import { STRINGS } from '../public/i18n.js';
 import { extractText, runAgent, MOCK_AGENTS, checkAuth, isAuthError } from '../src/agents.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-cli.mjs');
@@ -247,4 +248,46 @@ test('동의 규칙은 알아서 끝내기를 켠 반응 차례에만 들어간�
   assert.deepEqual(splitAgree('[AGREE] 맞아'), { agree: true, text: '맞아' });
   assert.deepEqual(splitAgree('[AGREE]'), { agree: true, text: '' });
   assert.deepEqual(splitAgree('아니야'), { agree: false, text: '아니야' });
+});
+
+// ---- 요약 저장 ----
+test('요약 지시문: 고른 언어의 제목 다섯 개, 존댓말, 긴 토론은 최근 것만', () => {
+  const msgs = [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '데카', text: '합의예요' }];
+  const ko = buildSummaryPrompt({ messages: msgs, lang: 'ko' });
+  for (const h of ['## 주제', '## 참가자별 핵심 주장', '## 합의한 점', '## 남은 쟁점', '## 결론']) assert.ok(ko.includes(h), h);
+  assert.match(ko, /\[TASK:summary\]/);
+  assert.match(ko, /\[User\] 진리란\?/);
+  assert.match(ko, /존댓말/);
+  assert.match(buildSummaryPrompt({ messages: msgs, lang: 'en' }), /## Conclusion/);
+  const long = Array.from({ length: 50 }, (_, i) => ({ role: 'agent', name: 'A', text: `말${i} ` + 'x'.repeat(100) }));
+  const cut = buildSummaryPrompt({ messages: long, lang: 'ko', maxChars: 1000 });
+  assert.match(cut, /earlier part omitted/);
+  assert.ok(cut.includes('말49') && !cut.includes('말0 '));
+  assert.equal(cleanSummary('```markdown\n## 주제\n진리\n```'), '## 주제\n진리');
+});
+
+test('한국어 답은 존댓말로 하라고 지시한다', () => {
+  assert.match(STRINGS.ko.style, /존댓말/);
+  assert.match(STRINGS.ko.style, /Never use banmal/);
+  const agents = mocks();
+  assert.match(buildPrompt({ agent: agents[0], agents, messages: [], task: 'answer' }), /존댓말/);
+});
+
+test('요약: 켜 둔 AI가 쓰고, 실패하면 다음 AI에게 넘기고, 다 실패하면 알려 준다', async () => {
+  const t = new Roundtable({ agents: mocks() });
+  await assert.rejects(t.summarize(), /토론이 없어요/);
+  t.addMessage({ role: 'user', text: '진리란?' });
+  const r = await t.summarize();
+  assert.match(r.markdown, /^## 주제/);
+  assert.match(r.markdown, /## 결론/);
+  assert.ok(['소크라', '데카', '니체'].includes(r.by));
+
+  const broken = { id: 'bad', name: '고장', mock: true, mockFail: 'other', available: true };
+  const t2 = new Roundtable({ agents: [broken, ...mocks().slice(0, 1)] });
+  t2.addMessage({ role: 'user', text: '질문' });
+  assert.equal((await t2.summarize()).by, '소크라');
+
+  const t3 = new Roundtable({ agents: [{ ...broken }] });
+  t3.addMessage({ role: 'user', text: '질문' });
+  await assert.rejects(t3.summarize(), /요약을 못 했어요/);
 });

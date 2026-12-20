@@ -606,12 +606,38 @@ $('#shotBtn').onclick = async () => {
   } catch (err) { notice(err.message, true); }
 };
 
-$('#exportBtn').onclick = () => {
-  const md = asMarkdown();
+function downloadMd(md, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-  a.download = `toward-verity-${stamp()}.md`;
+  a.download = name;
   a.click();
+}
+
+$('#exportBtn').onclick = () => {
+  if (!state.messages.length) return notice(L('nothingYet'));
+  downloadMd(asMarkdown(), `toward-verity-${stamp()}.md`);
+};
+
+// 요약 저장: AI가 중요한 것만 추려 쓴 .md (주제·참가자별 주장·합의·남은 쟁점·결론)
+$('#summaryBtn').onclick = async () => {
+  if (!state.messages.length) return notice(L('nothingYet'));
+  const btn = $('#summaryBtn');
+  btn.disabled = true; btn.textContent = L('summarizing');
+  notice(L('sumNotice'));
+  try {
+    const res = await fetch('/api/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || res.statusText);
+    const first = state.messages.find(m => m.role === 'user')?.text || '';
+    const md = [`# ${L('title')} · ${L('sumTitle')}`, '', `_${new Date().toLocaleString(state.lang)} · ${L('sumBy')}: ${d.by}_`, '',
+      first ? `> ${plain(first).split('\n').join('\n> ')}\n` : '', d.markdown, ''].join('\n');
+    downloadMd(md, `toward-verity-summary-${stamp()}.md`);
+    notice(L('sumSaved', { name: d.by }));
+  } catch (err) {
+    notice(err.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = L('summaryBtn');
+  }
 };
 
 $('#setupBtn').onclick = () => openSetup();

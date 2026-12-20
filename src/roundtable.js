@@ -60,6 +60,45 @@ export function splitAgree(text) {
   return { agree: true, text: text.replace(AGREE, '').replace(/^[\s:：,.-]+/, '').trim() };
 }
 
+/**
+ * 토론 요약 지시문: 중요한 것만 마크다운으로. 제목은 고른 언어로 정해 준다.
+ * 긴 토론은 최근 maxChars 글자까지만 넣는다 (CLI 인자 길이·시간 때문에).
+ */
+export function buildSummaryPrompt({ messages, lang = 'ko', maxChars = 40000 }) {
+  const L = STRINGS[normLang(lang)];
+  const lines = messages.map(m => `[${m.role === 'user' ? 'User' : m.name}] ${m.text}`);
+  let total = 0;
+  let start = lines.length;
+  while (start > 0 && total + lines[start - 1].length < maxChars) total += lines[--start].length + 1;
+  return [
+    `You are writing a short summary of a roundtable discussion called "${L.title}" so the user can keep it as notes.`,
+    'Rules:',
+    `- Write in ${L.langPrompt}. ${L.style}`,
+    '- Keep only what matters. Be brief: the whole summary should fit on one screen.',
+    '- Output Markdown only, with exactly these sections in this order, as level-2 headings:',
+    `  ## ${L.sumTopic} (one line: what was discussed)`,
+    `  ## ${L.sumClaims} (one bullet per participant: **name**: their main claim in one sentence)`,
+    `  ## ${L.sumAgreed} (bullets; write "${L.sumNone}" if none)`,
+    `  ## ${L.sumOpen} (bullets; write "${L.sumNone}" if none)`,
+    `  ## ${L.sumConclusion} (one or two sentences)`,
+    "- No preamble, no closing remarks, no code fences. Don't use tools or files.",
+    '',
+    '[TASK:summary]',
+    '',
+    '--- Discussion ---',
+    start > 0 ? '(earlier part omitted)' : '',
+    ...lines.slice(start),
+    '---',
+  ].filter(l => l !== '').join('\n');
+}
+
+/** 요약 답에서 앞뒤 군더더기(코드 울타리 등)를 걷어 낸다. */
+export function cleanSummary(text) {
+  let t = (text || '').trim();
+  t = t.replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, '').trim();
+  return t;
+}
+
 export function cleanReply(text, agent) {
   let t = (text || '').trim();
   // "클로드: ..." / "[클로드] ..." 같은 이름표를 뗀다.
@@ -304,6 +343,26 @@ export class Roundtable extends EventEmitter {
     this.current = null;
     this.running = false;
     if (!silent) { this.emit('typing', []); this.emit('busy', false); }
+  }
+
+  /**
+   * 지금까지의 토론을 요약한다. 켜 둔 AI에게 차례로 맡겨 보고, 먼저 성공한 답을 돌려준다.
+   * 토론 순서와는 따로 돈다 (진행 중이어도 됨). 반환: { markdown, by }.
+   */
+  async summarize() {
+    if (!this.messages.length) throw new Error(t(this.lang, 'nothingYet'));
+    const pool = this.activeAgents();
+    if (!pool.length) throw new Error(t(this.lang, 'errNoAgents'));
+    const prompt = buildSummaryPrompt({ messages: this.messages, lang: this.lang });
+    let lastError = null;
+    for (const agent of pool) {
+      try {
+        const raw = await runAgent(agent, prompt, { timeoutSec: Math.max(this.timeoutSec, 180), lang: this.lang }).promise;
+        const markdown = cleanSummary(raw);
+        if (markdown && !markdown.includes(PASS)) return { markdown, by: agent.name };
+      } catch (e) { lastError = e; }
+    }
+    throw new Error(t(this.lang, 'sumFail', { msg: lastError?.message || '' }));
   }
 
   reset() {

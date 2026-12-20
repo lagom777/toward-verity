@@ -125,3 +125,19 @@ test('주고받기 횟수·알아서 끝내기: 화면에서 바꾸면 저장되
     await post(srv.url, '/api/rounds', { n: 2 });
   } finally { srv.close(); }
 });
+
+test('요약 저장 API: 토론이 없으면 알려 주고, 있으면 요약과 쓴 AI를 돌려준다', async () => {
+  const srv = await startServer({ port: 0, mock: true, log: () => {} });
+  try {
+    await post(srv.url, '/api/lang', { lang: 'ko' });
+    await post(srv.url, '/api/reset', {});
+    const none = await post(srv.url, '/api/summary', {});
+    assert.match(none.error, /토론이 없어요/);
+    await post(srv.url, '/api/say', { text: '진리가 뭘까?' });
+    const r = await post(srv.url, '/api/summary', {});
+    assert.equal(r.ok, true);
+    assert.match(r.markdown, /## 참가자별 핵심 주장/);
+    assert.ok(r.by);
+    await post(srv.url, '/api/stop', {});
+  } finally { srv.close(); }
+});

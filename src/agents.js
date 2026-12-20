@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
-import { t } from '../public/i18n.js';
+import { t, STRINGS, normLang } from '../public/i18n.js';
 
 // AI가 파일을 건드리지 못하게 빈 임시 폴더에서 실행한다.
 const SANDBOX_DIR = mkdtempSync(path.join(tmpdir(), 'toward-verity-'));
@@ -288,6 +288,15 @@ function runMock(agent, prompt, lang = 'ko') {
     const text = typeof agent.mockReply === 'function' ? agent.mockReply(prompt) : agent.mockReply;
     let timer;
     const promise = new Promise(resolve => { timer = setTimeout(() => resolve(text), 5); });
+    return { promise, cancel() { clearTimeout(timer); } };
+  }
+  if (/\[TASK:summary\]/.test(prompt)) {
+    // 가짜 AI 요약: 정한 제목 그대로, 내용은 고정 문구
+    const L = STRINGS[normLang(lang)];
+    const text = [`## ${L.sumTopic}`, L.mockSumTopic, '', `## ${L.sumClaims}`, `- **${agent.name}**: ${L.mockSumClaim}`, '',
+      `## ${L.sumAgreed}`, `- ${L.mockSumAgreed}`, '', `## ${L.sumOpen}`, `- ${L.mockSumOpen}`, '', `## ${L.sumConclusion}`, L.mockSumConclusion].join('\n');
+    let timer;
+    const promise = new Promise(resolve => { timer = setTimeout(() => resolve(text), 300); });
     return { promise, cancel() { clearTimeout(timer); } };
   }
   const kind = /\[TASK:(open|start)\]/.test(prompt) ? 'open' : /\[TASK:(react|oppose)\]/.test(prompt) ? 'react' : 'answer';

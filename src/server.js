@@ -232,6 +232,13 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         table.userSays(String(text).trim().slice(0, 4000));
         return send(200, { ok: true });
       }
+      if (req.method === 'POST' && url.pathname === '/api/summary') {
+        // 요약 저장: 켜 둔 AI 하나에게 중요한 것만 요약하게 한다 (토론과 따로 돈다).
+        try {
+          const { markdown, by } = await table.summarize();
+          return send(200, { ok: true, markdown, by });
+        } catch (e) { return send(502, { error: e.message }); }
+      }
       if (req.method === 'POST' && url.pathname === '/api/ask') { table.aiAsks(); return send(200, { ok: true }); }
       if (req.method === 'POST' && url.pathname === '/api/stop') { table.stop(); return send(200, { ok: true }); }
       // 새 토론: 지금 토론은 목록에 남기고 빈 토론을 연다.
