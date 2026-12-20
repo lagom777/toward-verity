@@ -54,3 +54,11 @@ export function updateUserAgent(id, patch) {
   }
   writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
 }
+
+/** 사용자 설정의 맨 위 값(예: 언어)을 바꾼다. */
+export function updateUserSetting(key, value) {
+  const file = ensureUserConfig();
+  const cfg = JSON.parse(readFileSync(file, 'utf8'));
+  if (value === undefined) delete cfg[key]; else cfg[key] = value;
+  writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
+}

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, accessSync, constants, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { t } from '../public/i18n.js';
 
 // AI가 파일을 건드리지 못하게 빈 임시 폴더에서 실행한다.
 const SANDBOX_DIR = mkdtempSync(path.join(tmpdir(), 'toward-verity-'));
@@ -103,7 +104,7 @@ export function extractText(raw, agent) {
     try { obj = JSON.parse(c); } catch { continue; }
     // 로그인 안 됨·한도 초과 같은 오류는 답이 아니라 오류로 보여 준다.
     if (obj.is_error === true || obj.status === 'ERROR' || obj.error) {
-      const msg = obj.result || obj.error?.message || (typeof obj.error === 'string' ? obj.error : '') || obj.response || 'CLI가 오류를 냈어요';
+      const msg = obj.result || obj.error?.message || (typeof obj.error === 'string' ? obj.error : '') || obj.response || 'CLI error';
       throw new Error(String(msg));
     }
     const v = (agent.jsonField || 'response').split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -115,12 +116,12 @@ export function extractText(raw, agent) {
 /**
  * CLI 하나를 실행해 답을 받는다. 반환: { promise, cancel }
  */
-export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
-  if (agent.mock) return runMock(agent, prompt);
+export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) {
+  if (agent.mock) return runMock(agent, prompt, lang);
 
   const bin = agent.resolved || which(agent.cmd);
   if (!bin) {
-    return { promise: Promise.reject(new Error(`${agent.cmd} 명령을 찾을 수 없어요. 설치·로그인을 확인해 주세요.`)), cancel() {} };
+    return { promise: Promise.reject(new Error(t(lang, 'notFound', { cmd: agent.cmd }))), cancel() {} };
   }
   const args = buildArgs(agent, prompt);
   const child = spawn(bin, args, {
@@ -140,12 +141,12 @@ export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
     const timer = setTimeout(() => {
       killed = true;
       child.kill('SIGTERM');
-      reject(new Error(`${agent.name}: ${timeoutSec}초 안에 답이 없었어요`));
+      reject(new Error(t(lang, 'timeout', { name: agent.name, sec: timeoutSec })));
     }, timeoutSec * 1000);
     child.on('error', e => { clearTimeout(timer); reject(e); });
     child.on('close', code => {
       clearTimeout(timer);
-      if (killed) return reject(new Error('중단됨'));
+      if (killed) return reject(new Error(t(lang, 'stopped')));
       if (code !== 0 && !out.trim()) {
         const msg = errorText(err, out) || `종료 코드 ${code}`;
         return reject(new Error(`${agent.name}: ${msg}`));
@@ -158,31 +159,56 @@ export function runAgent(agent, prompt, { timeoutSec = 150 } = {}) {
 
 // ---- 테스트·데모용 가짜 AI (CLI 없이 화면과 흐름을 확인) ----
 const MOCK_LINES = {
-  answer: [
-    '진리는 확인할수록 단단해지는 믿음이라고 봐요. 검증을 버티는 게 진리죠.',
-    '저는 좀 달라요. 진리는 관점에 따라 갈리는 합의에 가깝다고 생각해요.',
-    '둘 다 반쯤 맞아요. 수학적 진리와 삶의 진리는 종류가 다르니까요.',
-  ],
-  react: [
-    '합의가 진리라면, 다수가 틀렸던 역사는 어떻게 설명하죠?',
-    '검증도 결국 사람이 정한 기준이에요. 기준 밖의 진리는 없는 걸까요?',
-    '[PASS]',
-    '좋은 지적이에요. 그래도 중력은 아무도 동의 안 해도 작동해요.',
-  ],
-  open: [
-    '근데 질문 하나요. 아무도 모르는 진리도 진리라고 할 수 있을까요?',
-    '사용자님한테 묻고 싶어요. 지금까지 "이건 진리다" 싶었던 경험이 있어요?',
-  ],
+  ko: {
+    answer: ['진리는 확인할수록 단단해지는 믿음이라고 봐요. 검증을 버티는 게 진리죠.',
+      '저는 좀 달라요. 진리는 관점에 따라 갈리는 합의에 가깝다고 생각해요.',
+      '둘 다 반쯤 맞아요. 수학적 진리와 삶의 진리는 종류가 다르니까요.'],
+    react: ['합의가 진리라면, 다수가 틀렸던 역사는 어떻게 설명하죠?',
+      '검증도 결국 사람이 정한 기준이에요. 기준 밖의 진리는 없는 걸까요?', '[PASS]',
+      '좋은 지적이에요. 그래도 중력은 아무도 동의 안 해도 작동해요.'],
+    open: ['근데 질문 하나요. 아무도 모르는 진리도 진리라고 할 수 있을까요?',
+      '사용자님한테 묻고 싶어요. 지금까지 "이건 진리다" 싶었던 경험이 있어요?'],
+  },
+  en: {
+    answer: ['I think truth is a belief that gets sturdier the more we test it.',
+      "I see it differently. Truth looks more like an agreement that shifts with perspective.",
+      "You're both half right. Mathematical truth and the truth of a life are different kinds."],
+    react: ['If truth is agreement, how do you explain the times the majority was wrong?',
+      'Testing still uses standards people chose. Is there no truth outside them?', '[PASS]',
+      'Fair point, but gravity works even if nobody agrees with it.'],
+    open: ['One question: can a truth nobody knows still count as truth?',
+      'I want to ask you: have you ever felt "this is simply true"?'],
+  },
+  ja: {
+    answer: ['真理は、確かめるほど固くなる信念だと思います。',
+      '私は少し違います。真理は視点によって変わる合意に近いと思います。',
+      'どちらも半分正しいです。数学の真理と人生の真理は種類が違いますから。'],
+    react: ['合意が真理なら、多数派が間違っていた歴史はどう説明しますか？',
+      '検証も結局は人が決めた基準です。基準の外に真理はないのでしょうか？', '[PASS]',
+      'いい指摘です。でも重力は誰も同意しなくても働きます。'],
+    open: ['一つ質問です。誰も知らない真理も真理と言えるでしょうか？',
+      'あなたに聞きたいです。「これは真理だ」と感じたことはありますか？'],
+  },
+  zh: {
+    answer: ['我觉得真理是越检验越牢固的信念。',
+      '我有点不同看法。真理更像是随视角变化的共识。',
+      '你们都只对了一半。数学的真理和人生的真理不是一类。'],
+    react: ['如果真理就是共识，那多数人犯错的历史怎么解释？',
+      '检验用的也是人定的标准。标准之外就没有真理了吗？', '[PASS]',
+      '说得好，但就算没人同意，重力照样起作用。'],
+    open: ['问一个问题：没人知道的真理还算真理吗？',
+      '想问问你：你有没有过“这就是真理”的感觉？'],
+  },
 };
 let mockCounter = 0;
-function runMock(agent, prompt) {
+function runMock(agent, prompt, lang = 'ko') {
   if (agent.mockFail) {
     agent.calls = (agent.calls || 0) + 1;
     const msg = agent.mockFail === 'auth' ? `${agent.name}: Authentication error · not signed in` : `${agent.name}: rate limited`;
     return { promise: Promise.reject(new Error(msg)), cancel() {} };
   }
-  const kind = prompt.includes('[과제:먼저질문]') ? 'open' : prompt.includes('[과제:반응]') ? 'react' : 'answer';
-  const lines = MOCK_LINES[kind];
+  const kind = /\[TASK:(open|start)\]/.test(prompt) ? 'open' : prompt.includes('[TASK:react]') ? 'react' : 'answer';
+  const lines = (MOCK_LINES[lang] || MOCK_LINES.ko)[kind];
   const text = lines[(mockCounter++ + agent.id.length) % lines.length];
   let timer;
   const promise = new Promise(resolve => { timer = setTimeout(() => resolve(text), 400 + Math.random() * 600); });
@@ -190,9 +216,9 @@ function runMock(agent, prompt) {
 }
 
 export const MOCK_AGENTS = [
-  { id: 'mock-a', name: '소크라', color: '#d97757', mock: true },
-  { id: 'mock-b', name: '데카', color: '#4285f4', mock: true },
-  { id: 'mock-c', name: '니체', color: '#8e6cf0', mock: true },
+  { id: 'mock-a', name: '소크라', names: { ko: '소크라', en: 'Socra', ja: 'ソクラ', zh: '苏格' }, color: '#d97757', mock: true },
+  { id: 'mock-b', name: '데카', names: { ko: '데카', en: 'Desca', ja: 'デカ', zh: '笛卡' }, color: '#4285f4', mock: true },
+  { id: 'mock-c', name: '니체', names: { ko: '니체', en: 'Nietz', ja: 'ニーチェ', zh: '尼采' }, color: '#8e6cf0', mock: true },
 ];
 
 // ---- 로그인 상태 ----
@@ -272,4 +298,13 @@ export function listModels(agent, { timeoutSec = 20 } = {}) {
     child.on('error', () => { clearTimeout(timer); resolve(agent.models || []); });
     child.on('close', () => { clearTimeout(timer); const l = parseModelList(out); resolve(l.length ? l : (agent.models || [])); });
   });
+}
+
+/** 고른 언어로 AI 이름을 바꾼다 (names가 없으면 그대로). */
+export function applyLang(agents, lang) {
+  for (const a of agents) {
+    if (!a.names) continue;
+    a.name = a.names[lang] || a.names.ko || a.name;
+  }
+  return agents;
 }

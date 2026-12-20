@@ -9,18 +9,19 @@
 <body>
   <header>
     <div class="title">
-      <h1>진리가 뭘까</h1>
-      <span id="mode" class="mode" hidden>가짜 AI 모드</span>
+      <h1 data-i18n="title">진리가 뭘까</h1>
+      <span id="mode" class="mode" data-i18n="mockMode" hidden>가짜 AI 모드</span>
       <span class="spacer"></span>
-      <button id="setupBtn" class="ghost small">AI 연결</button>
+      <select id="langSel" class="small" aria-label="언어" data-i18n-aria="langLabel"></select>
+      <button id="setupBtn" class="ghost small" data-i18n="setupBtn">AI 연결</button>
     </div>
-    <div id="agents" class="agents" aria-label="참여 AI"></div>
+    <div id="agents" class="agents" aria-label="참여 AI" data-i18n-aria="agentsLabel"></div>
   </header>
 
   <main id="log" aria-live="polite">
     <div id="empty" class="empty">
-      <p>질문을 던지면 AI들이 핵심만 답하고, 서로 반박하고, 가끔 먼저 묻기도 해요.</p>
-      <button id="startBtn" class="ghost">AI가 먼저 질문하게 하기</button>
+      <p data-i18n="emptyText">질문을 던지면 AI들이 핵심만 답하고, 서로 반박하고, 가끔 먼저 묻기도 해요.</p>
+      <button id="startBtn" class="ghost" data-i18n="startBtn">AI가 먼저 질문하게 하기</button>
     </div>
   </main>
 
@@ -28,33 +29,41 @@
 
   <footer>
     <div class="tools">
-      <button id="askBtn" class="ghost" title="AI 한 명이 의문을 먼저 던져요">AI가 먼저 질문</button>
-      <button id="stopBtn" class="ghost" disabled>멈추기</button>
-      <label class="idle">조용하면 AI가 먼저 묻기
+      <button id="askBtn" class="ghost" title="AI 한 명이 의문을 먼저 던져요" data-i18n="askBtn" data-i18n-title="askTitle">AI가 먼저 질문</button>
+      <button id="stopBtn" class="ghost" disabled data-i18n="stopBtn">멈추기</button>
+      <label class="idle"><span data-i18n="idleLabel">조용하면 AI가 먼저 묻기</span>
         <select id="idleSel">
-          <option value="0">끔</option>
-          <option value="60">1분 뒤</option>
-          <option value="180">3분 뒤</option>
+          <option value="0" data-i18n="idleOff">끔</option>
+          <option value="60" data-i18n="idle1">1분 뒤</option>
+          <option value="180" data-i18n="idle3">3분 뒤</option>
         </select>
       </label>
       <span class="spacer"></span>
-      <button id="exportBtn" class="ghost">저장(.md)</button>
-      <button id="resetBtn" class="ghost">새 토론</button>
+      <button id="exportBtn" class="ghost" data-i18n="exportBtn">저장(.md)</button>
+      <button id="resetBtn" class="ghost" data-i18n="resetBtn">새 토론</button>
     </div>
     <form id="form">
-      <textarea id="input" rows="1" placeholder="질문이나 생각을 던져 보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
-      <button type="submit" id="sendBtn">보내기</button>
+      <textarea id="input" rows="1" data-i18n-placeholder="placeholder" placeholder="질문이나 생각을 던져 보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+      <button type="submit" id="sendBtn" data-i18n="sendBtn">보내기</button>
     </form>
   </footer>
   <dialog id="setup">
-    <h2>AI 연결</h2>
-    <p class="muted">진리가 뭘까는 API 키 없이, 이 컴퓨터에 설치하고 로그인해 둔 AI 프로그램(CLI)을 불러요. 터미널에서 설치하고 한 번 로그인한 뒤 <b>다시 찾기</b>를 누르세요.</p>
-    <ul id="setupList"></ul>
+    <h2 data-i18n="setupTitle">AI 연결</h2>
+    <p class="muted" data-i18n-html="setupIntro">진리가 뭘까는 API 키 없이, 이 컴퓨터에 설치하고 로그인해 둔 AI 프로그램(CLI)을 불러요. 터미널에서 설치하고 한 번 로그인한 뒤 <b>다시 찾기</b>를 누르세요.</p>
+    <section id="partSection">
+      <h3 data-i18n="partTitle">토론 참가자</h3>
+      <ul id="partList" class="setup-list"></ul>
+      <div id="addRow" class="add-row"></div>
+      <p class="muted small" id="partHint"></p>
+      <p class="muted small" id="partNote"></p>
+    </section>
+    <h3 data-i18n="programsTitle">AI 프로그램</h3>
+    <ul id="setupList" class="setup-list"></ul>
     <div class="setup-actions">
-      <button id="openConfigBtn" class="ghost">설정 파일 열기</button>
+      <button id="openConfigBtn" class="ghost" data-i18n="openConfig">설정 파일 열기</button>
       <span class="spacer"></span>
-      <button id="rescanBtn" class="ghost">다시 찾기</button>
-      <button id="closeSetupBtn">닫기</button>
+      <button id="rescanBtn" class="ghost" data-i18n="rescan">다시 찾기</button>
+      <button id="closeSetupBtn" data-i18n="close" autofocus>닫기</button>
     </div>
     <p class="muted small" id="configFile"></p>
   </dialog>

@@ -1,6 +1,6 @@
 {
   "name": "toward-verity",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Toward Verity (진리가 뭘까) — 내 컴퓨터에 로그인된 AI CLI들(Claude Code, Antigravity, Muse Code…)이 한 방에서 토론하는 맥 앱. API 키 필요 없음.",
   "type": "module",
   "bin": {

@@ -8,15 +8,21 @@ import { extractText, runAgent, MOCK_AGENTS, checkAuth, isAuthError } from '../s
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-cli.mjs');
 const mocks = () => MOCK_AGENTS.map(a => ({ ...a, available: true }));
 
-test('프롬프트에 규칙·과제·대화가 들어간다', () => {
+test('프롬프트에 규칙·과제·대화와 답할 언어가 들어간다', () => {
   const agents = mocks();
   const p = buildPrompt({ agent: agents[0], agents, task: 'react',
     messages: [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '데카', text: '합의야' }] });
-  assert.match(p, /핵심만 1~3문장/);
-  assert.match(p, /\[과제:반응\]/);
-  assert.match(p, /\[사용자\] 진리란\?/);
+  assert.match(p, /1-3 sentences/);
+  assert.match(p, /\[TASK:react\]/);
+  assert.match(p, /\[User\] 진리란\?/);
   assert.match(p, /\[데카\] 합의야/);
   assert.match(p, /데카, 니체/);
+  assert.match(p, /Reply in Korean/);
+  assert.match(p, /진리가 뭘까/);
+  const en = buildPrompt({ agent: agents[0], agents, task: 'start', messages: [], lang: 'en' });
+  assert.match(en, /Reply in English/);
+  assert.match(en, /Toward Verity/);
+  assert.match(buildPrompt({ agent: agents[0], agents, task: 'answer', messages: [], lang: 'ja' }), /Reply in Japanese/);
 });
 
 test('이름표를 떼어 낸다', () => {
@@ -118,7 +124,7 @@ test('실패한 AI는 그 차례 동안 한 번만 부르고, 로그인 오류�
   agents.push({ id: 'noauth', name: '로그아웃', color: '#000', mock: true, mockFail: 'auth', available: true });
   const t = new Roundtable({ agents, followUps: 6 });
   const errors = [];
-  t.on('error', e => errors.push(e));
+  t.on('agentError', e => errors.push(e));
   let done = waitIdle(t);
   t.userSays('질문');
   await done;

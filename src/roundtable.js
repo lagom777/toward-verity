@@ -1,37 +1,41 @@
 // 원탁 토론 진행자: 누가 언제 말할지 정하고, 대화를 프롬프트로 만든다.
 import { EventEmitter } from 'node:events';
 import { runAgent, isAuthError } from './agents.js';
+import { STRINGS, normLang, t } from '../public/i18n.js';
 
 const PASS = '[PASS]';
 
-export function buildPrompt({ agent, agents, messages, task, historyLimit = 24 }) {
+/** AI에게 보내는 지시문. 규칙은 영어로 쓰고, 답은 고른 언어로 하게 한다. */
+export function buildPrompt({ agent, agents, messages, task, historyLimit = 24, lang = 'ko' }) {
+  const L = STRINGS[normLang(lang)];
   const others = agents.filter(a => a.id !== agent.id).map(a => a.name).join(', ');
   const rules = [
-    `너는 '진리가 뭘까'라는 원탁 토론에 참여한 ${agent.name}이야. 참가자: 사용자(사람)${others ? ', ' + others : ''}.`,
-    '규칙:',
-    '- 사용자가 쓰는 말(보통 한국어)로, 핵심만 1~3문장. 인사·서론·요약·목록·마크다운 금지.',
-    '- 앞사람 말을 되풀이하지 마. 동의하면 새 근거를 짧게 더하고, 다르면 분명하게 반박해.',
-    '- 가끔(매번은 아님) 다른 참가자나 사용자에게 날카로운 질문 하나를 던져도 돼.',
-    `- 더할 말이 없으면 정확히 ${PASS} 라고만 써.`,
-    '- 도구나 파일은 쓰지 말고 바로 말로 답해. 네 이름표는 붙이지 마.',
+    `You are ${agent.name}, one participant in a roundtable discussion called "${L.title}". Participants: the user (a human)${others ? ', ' + others : ''}.`,
+    'Rules:',
+    `- Reply in ${L.langPrompt}. If the user writes in a different language, reply in the user's language instead. ${L.style}`,
+    '- Only the core point: 1-3 sentences. No greetings, preamble, summaries, lists or markdown.',
+    "- Don't repeat what others said. If you agree, add a new reason briefly; if you disagree, push back clearly.",
+    '- Sometimes (not every time) ask one sharp question to another participant or to the user.',
+    `- If you have nothing to add, write exactly ${PASS} and nothing else.`,
+    "- Don't use tools or files; answer directly in words. Don't put your own name in front.",
   ];
   const tasks = {
-    answer: '[과제:답변] 사용자의 마지막 말에 네 생각을 답해.',
-    react: '[과제:반응] 지금까지 나온 말 중 가장 걸리는 점 하나에 반응해. 반박·보충·질문 중 하나.',
-    open: '[과제:먼저질문] 대화를 한 걸음 더 깊게 만들 의문을 네가 먼저 던져. 사용자나 다른 참가자에게 묻는 한 문장 질문 위주로.',
-    start: '[과제:먼저질문] 아직 아무 말도 없어. "진리란 무엇인가"와 이어지는 흥미로운 질문 하나로 토론을 열어.',
+    answer: "[TASK:answer] Give your view on the user's last message.",
+    react: '[TASK:react] React to the one point in the conversation that bothers you most: rebut, add to it, or ask about it.',
+    open: '[TASK:open] Raise a question of your own that takes the discussion one step deeper, mainly as a one-sentence question to the user or another participant.',
+    start: '[TASK:start] Nothing has been said yet. Open the discussion with one interesting question connected to "what is truth?".',
   };
   const history = messages.slice(-historyLimit).map(m =>
-    `[${m.role === 'user' ? '사용자' : m.name}] ${m.text}`).join('\n');
+    `[${m.role === 'user' ? 'User' : m.name}] ${m.text}`).join('\n');
   return [
     ...rules,
     '',
     tasks[task] || tasks.answer,
     '',
-    '--- 지금까지 대화 ---',
-    history || '(없음)',
+    '--- Conversation so far ---',
+    history || '(nothing yet)',
     '---',
-    `${agent.name}의 말:`,
+    `${agent.name}:`,
   ].join('\n');
 }
 
@@ -54,8 +58,9 @@ function shuffle(arr) {
 }
 
 export class Roundtable extends EventEmitter {
-  constructor({ agents, followUps = 2, timeoutSec = 150, historyLimit = 24, idleQuestionSec = 0 }) {
+  constructor({ agents, followUps = 2, timeoutSec = 150, historyLimit = 24, idleQuestionSec = 0, lang = 'ko' }) {
     super();
+    this.lang = normLang(lang);
     this.agents = agents;
     this.active = new Set(agents.filter(a => a.available).map(a => a.id));
     this.followUps = followUps;
@@ -139,9 +144,9 @@ export class Roundtable extends EventEmitter {
       if (!agent || !this.activeAgents().includes(agent)) continue;
       // 이번 차례에 이미 실패한 AI는 다시 부르지 않는다.
       if (this.failed?.has(agent.id)) continue;
-      const prompt = buildPrompt({ agent, agents: this.activeAgents(), messages: this.messages, task: turn.task, historyLimit: this.historyLimit });
+      const prompt = buildPrompt({ agent, agents: this.activeAgents(), messages: this.messages, task: turn.task, historyLimit: this.historyLimit, lang: this.lang });
       this.emit('typing', agent.id);
-      const job = runAgent(agent, prompt, { timeoutSec: this.timeoutSec });
+      const job = runAgent(agent, prompt, { timeoutSec: this.timeoutSec, lang: this.lang });
       this.current = job;
       try {
         const raw = await job.promise;
@@ -153,11 +158,13 @@ export class Roundtable extends EventEmitter {
         if (gen !== this.generation) break;
         this.failed?.add(agent.id);
         if (isAuthError(e.message)) {
-          agent.auth = 'needs-login';
+          // 참가자는 프로그램을 물려받으므로, 로그인 표시는 프로그램에 단다 (같은 프로그램 참가자 모두 빠짐).
+          const target = agent.programId ? Object.getPrototypeOf(agent) : agent;
+          target.auth = 'needs-login';
           this.emit('agents');
-          this.emit('error', { agentId: agent.id, message: `${agent.name}: 로그인이 필요해요. 위쪽 'AI 연결'에서 로그인을 눌러 주세요.`, needsLogin: true });
+          this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'needLogin', { name: agent.name }), needsLogin: true });
         } else {
-          this.emit('error', { agentId: agent.id, message: `${e.message} (이번엔 ${agent.name} 빼고 이어 갈게요)` });
+          this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'skipAgent', { msg: e.message, name: agent.name }) });
         }
       } finally {
         if (gen === this.generation) { this.current = null; this.emit('typing', null); }

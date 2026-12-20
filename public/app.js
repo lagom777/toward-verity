@@ -1,52 +1,93 @@
+import { STRINGS, LANGS, t } from './i18n.js';
+
 const $ = s => document.querySelector(s);
 if (/Electron/.test(navigator.userAgent) && /Mac/.test(navigator.platform)) document.body.classList.add('electron-mac');
 const log = $('#log');
-const state = { agents: [], messages: [], busy: false, configFile: '', shownSetup: false };
+const state = { programs: [], participants: [], messages: [], busy: false, configFile: '', shownSetup: false, lang: 'ko' };
+const L = (key, vars) => t(state.lang, key, vars);
+
+// 화면 고정 문구를 고른 언어로 바꾼다.
+function applyStatic() {
+  document.documentElement.lang = state.lang;
+  document.title = L('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = L(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = L(el.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = L(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = L(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', L(el.dataset.i18nAria)); });
+  const sel = $('#langSel');
+  if (!sel.options.length) {
+    for (const l of LANGS) {
+      const o = document.createElement('option');
+      o.value = l; o.textContent = STRINGS[l].langName;
+      sel.appendChild(o);
+    }
+  }
+  sel.value = state.lang;
+}
 
 const post = (url, body = {}) => fetch(url, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-}).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText); });
+}).then(async r => {
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body;
+});
 
-function agentById(id) { return state.agents.find(a => a.id === id); }
+function agentById(id) { return state.participants.find(a => a.id === id); }
+function programById(id) { return state.programs.find(p => p.id === id); }
 
+// 위쪽 줄: 토론 참가자 칩 + "+ 참가자"
 function renderAgents() {
   const box = $('#agents');
   box.innerHTML = '';
-  for (const a of state.agents) {
+  for (const a of state.participants) {
     const needsLogin = a.available && a.auth === 'needs-login';
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'chip' + (!a.available ? ' missing' : needsLogin ? ' login' : a.active ? '' : ' off');
     b.innerHTML = '<span class="dot"></span><span></span>';
     b.querySelector('.dot').style.background = a.color;
-    b.lastChild.textContent = a.name + (needsLogin ? ' · 로그인 필요' : a.model ? ` · ${a.model}` : '');
-    b.title = !a.available ? (a.disabled ? '꺼 둔 AI예요' : '설치가 필요해요. 눌러서 AI 연결 열기')
-      : needsLogin ? '눌러서 로그인하기'
-      : a.active ? '눌러서 토론에서 빼기' : '눌러서 토론에 넣기';
+    b.lastChild.textContent = a.name + (needsLogin ? ` · ${L('chipNeedsLogin')}` : '');
+    b.title = !a.available ? L('chipInstallTitle')
+      : needsLogin ? L('chipLoginTitle')
+      : a.active ? L('chipRemoveTitle') : L('chipAddTitle');
     b.onclick = () => {
-      if (!a.available || needsLogin) return $('#setup').showModal();
+      if (!a.available || needsLogin) return openSetup();
       post('/api/agent', { id: a.id, active: !a.active });
     };
     box.appendChild(b);
   }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'chip add';
+  add.textContent = L('addChip');
+  add.onclick = () => openSetup('#partSection');
+  box.appendChild(add);
   renderSetup();
+}
+
+function openSetup(anchor) {
+  if (!$('#setup').open) $('#setup').showModal();
+  if (anchor) $(anchor)?.scrollIntoView({ block: 'start' });
+  else $('#setup').scrollTop = 0;
 }
 
 function codeEl(cmd) {
   const c = document.createElement('code');
   c.textContent = cmd;
-  c.title = '눌러서 복사';
-  c.onclick = () => navigator.clipboard?.writeText(cmd).then(() => { c.textContent = '복사됨'; setTimeout(() => { c.textContent = cmd; }, 900); });
+  c.title = L('copyTitle');
+  c.onclick = () => navigator.clipboard?.writeText(cmd).then(() => { c.textContent = L('copied'); setTimeout(() => { c.textContent = cmd; }, 900); });
   return c;
 }
 
 function stateText(a) {
-  if (a.disabled) return ['꺼 둠', ''];
-  if (!a.available) return ['설치 필요', 'warn'];
-  if (state.checking && a.auth === 'unknown') return ['확인 중', ''];
-  if (a.auth === 'needs-login') return ['로그인 필요', 'warn'];
-  if (a.auth === 'ok') return ['연결됨', 'ok'];
-  return ['설치됨', 'ok'];
+  if (a.disabled) return [L('stOff'), ''];
+  if (!a.available) return [L('stInstall'), 'warn'];
+  if (state.checking && a.auth === 'unknown') return [L('stChecking'), ''];
+  if (a.auth === 'needs-login') return [L('stLogin'), 'warn'];
+  if (a.auth === 'ok') return [L('stOk'), 'ok'];
+  return [L('stInstalled'), 'ok'];
 }
 
 // 터미널 창에서 이 AI의 로그인·설치 명령을 연다. 끝나고 앱으로 돌아오면 자동으로 다시 확인.
@@ -56,68 +97,148 @@ async function runCommand(kind, a, note) {
     if (r.error) throw new Error(r.error);
     state.waitingFor = a.id;
     note.textContent = r.ok
-      ? (kind === 'login' ? '터미널 창이 열렸어요. 브라우저에서 로그인을 마치고 이 창으로 돌아오면 자동으로 다시 확인해요.'
-                          : '터미널 창에서 설치가 끝나면 이 창으로 돌아오세요. 자동으로 다시 찾아요.')
-      : '터미널을 열 수 없었어요. 이 명령을 복사해 터미널에 붙여 넣어 주세요: ';
+      ? (kind === 'login' ? L('termLogin') : L('termInstall'))
+      : L('termFail');
     if (!r.ok) note.append(codeEl(r.command));
   } catch (err) { note.textContent = err.message; }
 }
 
-// AI별 모델 고르기: 기본(CLI 설정 그대로) · 목록 · 직접 입력
+// 모델 고르기: 기본(CLI 설정 그대로) · CLI가 알려 준 목록 · 직접 입력
 const modelCache = {};
-function modelPicker(a, note) {
-  const wrap = document.createElement('div');
-  wrap.className = 'step model';
-  wrap.append('모델 ');
+function modelSelect(programId, current, note, onPick) {
+  const wrap = document.createElement('span');
   const sel = document.createElement('select');
   const fill = list => {
     sel.innerHTML = '';
-    const opts = [['', '기본 (CLI 설정 그대로)'], ...list.map(m => [m, m])];
-    if (a.model && !list.includes(a.model)) opts.push([a.model, a.model]);
-    opts.push(['__custom__', '직접 입력…']);
-    for (const [v, t] of opts) {
+    const opts = [['', L('modelDefault')], ...list.map(m => [m, m])];
+    if (current && !list.includes(current)) opts.push([current, current]);
+    opts.push(['__custom__', L('modelCustom')]);
+    for (const [v, tx] of opts) {
       const o = document.createElement('option');
-      o.value = v; o.textContent = t;
+      o.value = v; o.textContent = tx;
       sel.appendChild(o);
     }
-    sel.value = a.model || '';
+    sel.value = current || '';
   };
-  fill(modelCache[a.id] || []);
+  fill(modelCache[programId] || []);
   // 목록은 처음 열 때 CLI에 물어본다.
-  sel.addEventListener('focus', async () => {
-    if (modelCache[a.id]) return;
-    modelCache[a.id] = [];
-    note.textContent = '모델 목록을 불러오는 중…';
+  const load = async () => {
+    if (modelCache[programId]) return fill(modelCache[programId]);
+    modelCache[programId] = [];
+    note.textContent = L('modelLoading');
     try {
-      const r = await fetch('/api/models', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id }) }).then(r => r.json());
-      modelCache[a.id] = r.models || [];
-      fill(modelCache[a.id]);
-      note.textContent = modelCache[a.id].length ? '' : '목록을 못 받았어요. 직접 입력으로 모델 이름을 넣을 수 있어요.';
+      const r = await post('/api/models', { id: programId });
+      modelCache[programId] = r.models || [];
+      fill(modelCache[programId]);
+      note.textContent = modelCache[programId].length ? '' : L('modelNoList');
     } catch { note.textContent = ''; }
-  }, { once: true });
+  };
+  sel.addEventListener('focus', load, { once: true });
+  sel.addEventListener('mousedown', load, { once: true });
   sel.onchange = () => {
-    if (sel.value === '__custom__') {
-      // Electron에는 prompt()가 없어서 입력칸을 바로 보여 준다.
-      const input = document.createElement('input');
-      input.placeholder = '모델 이름';
-      input.value = a.model || '';
-      const save = document.createElement('button');
-      save.className = 'small'; save.textContent = '저장';
-      save.onclick = () => post('/api/model', { id: a.id, model: input.value.trim() }).catch(err => { note.textContent = err.message; });
-      sel.replaceWith(input, save);
-      input.focus();
-      return;
-    }
-    post('/api/model', { id: a.id, model: sel.value }).catch(err => { note.textContent = err.message; });
+    if (sel.value !== '__custom__') return onPick(sel.value);
+    // Electron에는 prompt()가 없어서 입력칸을 바로 보여 준다.
+    const input = document.createElement('input');
+    input.placeholder = L('modelName');
+    input.value = current || '';
+    const save = document.createElement('button');
+    save.className = 'small'; save.textContent = L('save');
+    save.onclick = () => onPick(input.value.trim());
+    input.onkeydown = e => { if (e.key === 'Enter') onPick(input.value.trim()); };
+    sel.replaceWith(input, save);
+    input.focus();
   };
   wrap.append(sel);
+  wrap.reload = () => fill(modelCache[programId] || []);
   return wrap;
 }
 
+function showResult(note, r) { note.textContent = r?.warning || ''; note.classList.toggle('warn', Boolean(r?.warning)); }
+
+// AI 연결 창의 "토론 참가자" 부분
+function renderParticipants() {
+  const list = $('#partList');
+  list.innerHTML = '';
+  const note = $('#partNote');
+  if (!state.participants.length) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = L('noParticipants');
+    list.appendChild(li);
+  }
+  for (const a of state.participants) {
+    const program = programById(a.program);
+    const li = document.createElement('li');
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<span class="dot"></span><b></b>';
+    row.querySelector('.dot').style.background = a.color;
+    row.querySelector('b').textContent = a.name;
+    if (program?.canPickModel && program.available) {
+      const sp = document.createElement('span');
+      sp.className = 'model';
+      sp.append(modelSelect(a.program, a.model, note, m =>
+        post('/api/participants/model', { id: a.id, model: m }).then(r => showResult(note, r)).catch(err => { note.textContent = err.message; })));
+      row.append(sp);
+    }
+    const st = document.createElement('span');
+    st.className = 'state';
+    if (program) {
+      const [txt, cls] = stateText(program);
+      st.textContent = txt;
+      if (cls) st.classList.add(cls);
+    }
+    row.append(st);
+    const rm = document.createElement('button');
+    rm.className = 'small ghost icon';
+    rm.textContent = '×';
+    rm.title = L('removeTitle');
+    rm.onclick = () => post('/api/participants/remove', { id: a.id }).then(() => showResult(note)).catch(err => { note.textContent = err.message; });
+    row.append(rm);
+    li.append(row);
+    list.appendChild(li);
+  }
+  // 추가 줄: 프로그램 + 모델 + 추가
+  const addRow = $('#addRow');
+  addRow.innerHTML = '';
+  const usable = state.programs.filter(p => p.available);
+  if (!usable.length) return;
+  const progSel = document.createElement('select');
+  progSel.setAttribute('aria-label', L('pickProgram'));
+  for (const p of usable) {
+    const o = document.createElement('option');
+    o.value = p.id; o.textContent = p.name;
+    progSel.appendChild(o);
+  }
+  if (state.addProgram && usable.some(p => p.id === state.addProgram)) progSel.value = state.addProgram;
+  let chosenModel = '';
+  const modelHolder = document.createElement('span');
+  const mountModel = () => {
+    modelHolder.innerHTML = '';
+    chosenModel = '';
+    const p = programById(progSel.value);
+    if (p?.canPickModel) modelHolder.append(modelSelect(p.id, '', note, m => { chosenModel = m; }));
+  };
+  progSel.onchange = () => { state.addProgram = progSel.value; mountModel(); };
+  mountModel();
+  const btn = document.createElement('button');
+  btn.className = 'small'; btn.textContent = L('addBtn');
+  btn.onclick = () => {
+    // 직접 입력칸이 떠 있으면 그 값을 쓴다
+    const typed = modelHolder.querySelector('input');
+    const model = typed ? typed.value.trim() : chosenModel;
+    post('/api/participants/add', { program: progSel.value, model }).then(r => showResult(note, r)).catch(err => { note.textContent = err.message; });
+  };
+  addRow.append(progSel, modelHolder, btn);
+  const both = programById('antigravity') && programById('gemini');
+  $('#partHint').textContent = both ? `${L('addHint')} ${L('familyNote')}` : L('addHint');
+}
+
 function renderSetup() {
+  renderParticipants();
   const list = $('#setupList');
   list.innerHTML = '';
-  for (const a of state.agents) {
+  for (const a of state.programs) {
     const li = document.createElement('li');
     const row = document.createElement('div');
     row.className = 'row';
@@ -133,13 +254,13 @@ function renderSetup() {
     if (!a.disabled && !a.available && a.install) {
       if (a.canRunInstall) {
         const btn = document.createElement('button');
-        btn.className = 'small'; btn.textContent = '설치';
+        btn.className = 'small'; btn.textContent = L('install');
         btn.onclick = () => runCommand('install', a, note);
         row.appendChild(btn);
       }
       const s = document.createElement('div');
       s.className = 'step';
-      s.append('설치: ');
+      s.append(L('installColon'));
       s.append(a.canRunInstall ? codeEl(a.install) : a.install);
       li.append(row, s);
     } else {
@@ -148,23 +269,22 @@ function renderSetup() {
     if (a.available && a.login && a.auth !== 'ok') {
       const btn = document.createElement('button');
       btn.className = a.auth === 'needs-login' ? 'small' : 'small ghost';
-      btn.textContent = '로그인';
+      btn.textContent = L('login');
       btn.onclick = () => runCommand('login', a, note);
       row.appendChild(btn);
     }
     if (!a.available && a.login && !a.disabled) {
       const s = document.createElement('div');
       s.className = 'step';
-      s.append('설치 후 로그인: ', codeEl(a.login));
+      s.append(L('afterInstallLogin'), codeEl(a.login));
       li.append(s);
     }
     if (a.disabled) {
       const btn = document.createElement('button');
-      btn.className = 'small'; btn.textContent = '켜기';
+      btn.className = 'small'; btn.textContent = L('enable');
       btn.onclick = () => post('/api/enable', { id: a.id, enabled: true }).catch(err => { note.textContent = err.message; });
       row.appendChild(btn);
     }
-    if (a.available && a.canPickModel) li.append(modelPicker(a, note));
     if (a.available && a.path) {
       const s = document.createElement('div');
       s.className = 'step path';
@@ -176,15 +296,15 @@ function renderSetup() {
       const s = document.createElement('div');
       s.className = 'step';
       const link = document.createElement('a');
-      link.href = '#'; link.textContent = '이미 깔려 있나요? 위치 직접 지정';
+      link.href = '#'; link.textContent = L('pathLink');
       link.onclick = e => {
         e.preventDefault();
         s.innerHTML = '';
-        s.append('터미널에서 ', codeEl(`which ${a.cmd}`), ' 결과를 붙여 넣으세요 ');
+        s.append(L('pathHint1'), codeEl(`which ${a.cmd}`), L('pathHint2'));
         const input = document.createElement('input');
         input.placeholder = `/Users/…/${a.cmd}`;
         const save = document.createElement('button');
-        save.className = 'small'; save.textContent = '저장';
+        save.className = 'small'; save.textContent = L('save');
         save.onclick = () => post('/api/set-path', { id: a.id, path: input.value }).catch(err => { note.textContent = err.message; });
         s.append(input, save);
         input.focus();
@@ -195,7 +315,7 @@ function renderSetup() {
     li.append(note);
     list.appendChild(li);
   }
-  $('#configFile').textContent = state.configFile ? `설정: ${state.configFile}` : '';
+  $('#configFile').textContent = state.configFile ? `${L('configLabel')}: ${state.configFile}` : '';
 }
 
 function addMessage(m) {
@@ -212,7 +332,7 @@ function addMessage(m) {
     el.appendChild(av);
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ' · 먼저 질문' : '');
+    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ` · ${L('firstQuestion')}` : '');
     body.appendChild(name);
   }
   const text = document.createElement('div');
@@ -242,7 +362,10 @@ function setBusy(b) {
 const es = new EventSource('/api/stream');
 es.addEventListener('hello', e => {
   const d = JSON.parse(e.data);
-  state.agents = d.agents;
+  state.lang = d.lang || 'ko';
+  applyStatic();
+  state.programs = d.programs;
+  state.participants = d.participants;
   log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
   $('#empty').hidden = d.messages.length > 0;
   d.messages.forEach(addMessage);
@@ -252,19 +375,20 @@ es.addEventListener('hello', e => {
   setBusy(d.busy);
   state.configFile = d.configFile || '';
   renderAgents();
-  if (!d.agents.some(a => a.available && a.auth !== 'needs-login') && !state.shownSetup) { state.shownSetup = true; $('#setup').showModal(); }
+  if (!d.participants.some(a => a.available && a.auth !== 'needs-login') && !state.shownSetup) { state.shownSetup = true; openSetup(); }
 });
 es.addEventListener('message', e => { const m = JSON.parse(e.data); state.messages.push(m); addMessage(m); });
 es.addEventListener('typing', e => {
   const { agentId } = JSON.parse(e.data);
   const a = agentId && agentById(agentId);
   $('#typing').hidden = !a;
-  if (a) $('#typing').textContent = `${a.name} 생각 중`;
+  if (a) $('#typing').textContent = L('thinking', { name: a.name });
 });
 es.addEventListener('busy', e => setBusy(JSON.parse(e.data).busy));
-es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(`${a.name}: 더할 말 없음`); });
+es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(L('pass', { name: a.name })); });
 es.addEventListener('agent-error', e => { const d = JSON.parse(e.data); notice(d.message, true); });
-es.addEventListener('agents', e => { state.agents = JSON.parse(e.data); renderAgents(); });
+es.addEventListener('agents', e => { const d = JSON.parse(e.data); state.programs = d.programs; state.participants = d.participants; renderAgents(); });
+es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applyStatic(); renderAgents(); });
 es.addEventListener('checking', e => { state.checking = JSON.parse(e.data).on; renderSetup(); });
 es.addEventListener('config', e => { state.configFile = JSON.parse(e.data).configFile; renderSetup(); });
 es.addEventListener('idle', e => { $('#idleSel').value = String(JSON.parse(e.data).idleQuestionSec); });
@@ -290,17 +414,17 @@ $('#form').addEventListener('submit', async e => {
 $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#stopBtn').onclick = () => post('/api/stop');
-$('#resetBtn').onclick = () => { if (confirm('지금 토론을 지우고 새로 시작할까요?')) post('/api/reset'); };
+$('#resetBtn').onclick = () => { if (confirm(L('resetConfirm'))) post('/api/reset'); };
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
 $('#exportBtn').onclick = () => {
-  const md = ['# 진리가 뭘까', '', ...state.messages.map(m => `**${m.role === 'user' ? '나' : m.name}**: ${m.text}\n`)].join('\n');
+  const md = [`# ${L('title')}`, '', ...state.messages.map(m => `**${m.role === 'user' ? L('me') : m.name}**: ${m.text}\n`)].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
   a.download = `toward-verity-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md`;
   a.click();
 };
 
-$('#setupBtn').onclick = () => $('#setup').showModal();
+$('#setupBtn').onclick = () => openSetup();
 $('#closeSetupBtn').onclick = () => $('#setup').close();
 $('#rescanBtn').onclick = () => post('/api/rescan').catch(err => notice(err.message, true));
 // 터미널에서 로그인·설치를 마치고 앱으로 돌아오면 다시 확인한다.
@@ -310,3 +434,5 @@ window.addEventListener('focus', () => {
   post('/api/rescan').catch(() => {});
 });
 $('#openConfigBtn').onclick = () => post('/api/open-config').catch(err => notice(err.message, true));
+
+$('#langSel').onchange = e => post('/api/lang', { lang: e.target.value }).catch(err => notice(err.message, true));

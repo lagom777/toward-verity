@@ -4,10 +4,12 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE } from './agents.js';
+import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE, applyLang } from './agents.js';
+import { t, normLang, detectLang, LANGS } from '../public/i18n.js';
 import { runInTerminal } from './terminal.js';
 import { Roundtable } from './roundtable.js';
-import { loadConfig, ensureUserConfig, updateUserAgent } from './config.js';
+import { loadConfig, ensureUserConfig, updateUserAgent, updateUserSetting } from './config.js';
+import { defaultParticipants, buildParticipants, findDuplicate, newParticipantId } from './participants.js';
 import { fixPath, shellWhich } from './env.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -36,13 +38,19 @@ function readBody(req) {
 export async function startServer({ port, mock = false, log = console.log } = {}) {
   fixPath();
   let config = loadConfig();
-  const agents = detectAgents(config, mock);
+  // 언어: 저장한 값 → 시스템 언어 (모르는 언어면 영어)
+  let lang = config.lang ? normLang(config.lang) : detectLang(process.env.VERITY_LANG || Intl.DateTimeFormat().resolvedOptions().locale);
+  // 프로그램 = 설치된 AI CLI. 참가자 = 프로그램 + 모델 (토론에 실제로 앉는 자리).
+  let programs = applyLang(detectAgents(config, mock), lang);
+  // 저장한 참가자 목록이 없으면 쓸 수 있는 프로그램마다 한 명 (rescan 때 다시 계산)
+  let specs = config.participants || defaultParticipants(programs);
   const table = new Roundtable({
-    agents,
+    agents: buildParticipants(programs, specs),
     followUps: config.followUps ?? 2,
     timeoutSec: config.timeoutSec ?? 150,
     historyLimit: config.historyLimit ?? 24,
     idleQuestionSec: config.idleQuestionSec ?? 0,
+    lang,
   });
 
   const clients = new Set();
@@ -50,36 +58,57 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of clients) res.write(line);
   };
-  const publicAgents = () => table.agents.map(a => ({
+  const publicPrograms = () => programs.map(a => ({
     id: a.id, name: a.name, color: a.color, cmd: a.cmd || 'mock',
-    available: a.available, active: table.active.has(a.id), disabled: a.enabled === false,
-    install: a.install || '', login: a.login || '',
+    available: a.available, disabled: a.enabled === false,
+    install: a.installText?.[lang] || a.install || '', login: a.login || '',
     auth: a.auth || 'unknown',
     path: a.available && !a.mock ? a.resolved : '',
-    model: a.model || '',
     canPickModel: Boolean(a.modelArgs?.length),
     canRunInstall: /^(curl|npm|brew|pnpm) /.test(a.install || ''),
   }));
-  const hello = () => ({ agents: publicAgents(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
+  const publicParticipants = () => table.agents.map(a => ({
+    id: a.id, program: a.programId, name: a.name, color: a.color, model: a.model || '',
+    active: table.active.has(a.id), available: a.available, auth: a.auth || 'unknown',
+  }));
+  const state = () => ({ programs: publicPrograms(), participants: publicParticipants() });
+  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
 
   table.on('message', m => broadcast('message', m));
   table.on('typing', id => broadcast('typing', { agentId: id }));
   table.on('busy', b => broadcast('busy', { busy: b }));
   table.on('pass', id => broadcast('pass', { agentId: id }));
-  table.on('error', e => broadcast('agent-error', e));
-  table.on('agents', () => broadcast('agents', publicAgents()));
+  table.on('agentError', e => broadcast('agent-error', e));
+  table.on('agents', () => broadcast('agents', state()));
   table.on('reset', () => broadcast('reset', {}));
+
+  /** 참가자를 다시 만든다 (켜고 끈 상태는 유지, 새로 생긴 참가자는 켬). */
+  function rebuildParticipants() {
+    const wasActive = new Set(table.active);
+    const known = new Set(table.agents.map(a => a.id));
+    table.agents = buildParticipants(programs, specs);
+    table.active = new Set(table.agents.filter(a => a.available && (wasActive.has(a.id) || !known.has(a.id))).map(a => a.id));
+    broadcast('agents', state());
+  }
+
+  /** 참가자 목록을 저장한다 (한 번 바꾸면 그 뒤로는 이 목록을 씀). */
+  function saveSpecs(next) {
+    specs = next;
+    updateUserSetting('participants', specs);
+    config.participants = specs;
+    rebuildParticipants();
+  }
 
   /** 설치된 AI마다 로그인 상태를 확인한다 (명령을 아는 AI만). */
   let checking = null;
   function refreshAuth() {
     if (checking) return checking;
     broadcast('checking', { on: true });
-    checking = Promise.all(table.agents.filter(a => a.available).map(async a => {
+    checking = Promise.all(programs.filter(a => a.available).map(async a => {
       const state = await checkAuth(a);
       // 확인 명령이 없는 AI는, 실제 호출에서 로그인 오류가 났던 표시를 유지한다.
       if (state !== 'unknown' || a.auth !== 'needs-login') a.auth = state;
-    })).finally(() => { checking = null; broadcast('agents', publicAgents()); broadcast('checking', { on: false }); });
+    })).finally(() => { checking = null; broadcast('agents', state()); broadcast('checking', { on: false }); });
     return checking;
   }
 
@@ -87,13 +116,18 @@ export async function startServer({ port, mock = false, log = console.log } = {}
   function rescan() {
     fixPath();
     config = loadConfig();
-    const fresh = detectAgents(config, mock);
+    const prevAvail = new Set(programs.filter(a => a.available).map(a => a.id));
+    programs = applyLang(detectAgents(config, mock), lang);
+    // 저장한 목록이 없으면 기본 참가자를 다시 계산 (새로 깐 프로그램이 들어오게)
+    if (!config.participants) specs = defaultParticipants(programs);
+    else specs = config.participants;
     const wasActive = new Set(table.active);
-    const prevAvail = new Set(table.agents.filter(a => a.available).map(a => a.id));
-    table.agents = fresh;
-    // 사용자가 끈 AI는 그대로 두고, 새로 찾은 AI는 켠다.
-    table.active = new Set(fresh.filter(a => a.available && (wasActive.has(a.id) || !prevAvail.has(a.id))).map(a => a.id));
-    broadcast('agents', publicAgents());
+    const known = new Set(table.agents.map(a => a.id));
+    table.agents = buildParticipants(programs, specs);
+    // 사용자가 끈 참가자는 그대로 두고, 새로 생기거나 새로 쓸 수 있게 된 참가자는 켠다.
+    table.active = new Set(table.agents.filter(a => a.available
+      && (wasActive.has(a.id) || !known.has(a.id) || !prevAvail.has(a.programId))).map(a => a.id));
+    broadcast('agents', state());
     return refreshAuth();
   }
   refreshAuth();
@@ -117,8 +151,8 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       }
       if (req.method === 'POST' && url.pathname === '/api/say') {
         const { text } = await readBody(req);
-        if (!text || !String(text).trim()) return send(400, { error: '빈 메시지' });
-        if (!table.activeAgents().length) return send(409, { error: '대화할 AI가 없어요. 위쪽 "AI 연결"에서 설치·로그인을 확인해 주세요.' });
+        if (!text || !String(text).trim()) return send(400, { error: t(lang, 'errEmpty') });
+        if (!table.activeAgents().length) return send(409, { error: t(lang, 'errNoAgents') });
         table.userSays(String(text).trim().slice(0, 4000));
         return send(200, { ok: true });
       }
@@ -129,34 +163,64 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       if (req.method === 'POST' && (url.pathname === '/api/login' || url.pathname === '/api/install')) {
         // 설정 파일에 적힌 이 AI의 명령만 실행한다 (화면에서 보낸 글자는 실행하지 않음).
         const { id } = await readBody(req);
-        const agent = table.agents.find(a => a.id === id);
+        const agent = programs.find(a => a.id === id);
         const command = url.pathname === '/api/login' ? agent?.login : agent?.install;
-        if (!agent || !command) return send(404, { error: '실행할 명령이 없어요' });
-        if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: '이 AI는 안내를 따라 직접 설치해 주세요' });
+        if (!agent || !command) return send(404, { error: t(lang, 'errNoCommand') });
+        if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: t(lang, 'errInstallManual') });
         const r = await runInTerminal(command);
         return send(200, r);
       }
-      if (req.method === 'POST' && url.pathname === '/api/models') {
-        const { id } = await readBody(req);
-        const agent = table.agents.find(a => a.id === id);
-        if (!agent) return send(404, { error: '없는 AI예요' });
-        return send(200, { models: await listModels(agent) });
-      }
-      if (req.method === 'POST' && url.pathname === '/api/model') {
-        const { id, model } = await readBody(req);
-        const agent = table.agents.find(a => a.id === id);
-        if (!agent || !agent.modelArgs?.length) return send(404, { error: '이 AI는 모델을 고를 수 없어요' });
-        const m = String(model || '').trim();
-        if (m && !MODEL_RE.test(m)) return send(400, { error: '모델 이름에 쓸 수 없는 글자가 있어요' });
-        updateUserAgent(id, { model: m || undefined });
-        // 다시 찾기 없이 바로 반영 (로그인 상태는 그대로)
-        agent.model = m || undefined;
-        broadcast('agents', publicAgents());
+      if (req.method === 'POST' && url.pathname === '/api/lang') {
+        const { lang: next } = await readBody(req);
+        if (!LANGS.includes(next)) return send(400, { error: 'unknown language' });
+        lang = next;
+        table.lang = lang;
+        applyLang(programs, lang);
+        updateUserSetting('lang', lang);
+        broadcast('lang', { lang });
+        rebuildParticipants();
         return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/models') {
+        // 프로그램이 쓸 수 있는 모델 목록 (id = 프로그램)
+        const { id } = await readBody(req);
+        const program = programs.find(a => a.id === id);
+        if (!program) return send(404, { error: t(lang, 'errNoAgent') });
+        return send(200, { models: await listModels(program) });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/participants/add') {
+        const { program: pid, model } = await readBody(req);
+        const program = programs.find(a => a.id === pid);
+        if (!program || !program.available) return send(404, { error: t(lang, 'errNoAgent') });
+        const m = String(model || '').trim();
+        if (m && (!program.modelArgs?.length || !MODEL_RE.test(m))) return send(400, { error: t(lang, 'errBadModel') });
+        const spec = { id: newParticipantId(pid, specs), program: pid, ...(m ? { model: m } : {}) };
+        const dup = findDuplicate(programs, specs, spec);
+        saveSpecs([...specs, spec]);
+        // 겹쳐도 막지는 않고 알려만 준다.
+        return send(200, { ok: true, warning: dup ? t(lang, 'dupWarn', { name: dup }) : '' });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/participants/remove') {
+        const { id } = await readBody(req);
+        if (!specs.some(s => s.id === id)) return send(404, { error: t(lang, 'errNoAgent') });
+        saveSpecs(specs.filter(s => s.id !== id));
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/participants/model') {
+        const { id, model } = await readBody(req);
+        const spec = specs.find(s => s.id === id);
+        const program = spec && programs.find(a => a.id === spec.program);
+        if (!spec || !program?.modelArgs?.length) return send(404, { error: t(lang, 'errNoModel') });
+        const m = String(model || '').trim();
+        if (m && !MODEL_RE.test(m)) return send(400, { error: t(lang, 'errBadModel') });
+        const next = specs.map(s => (s.id === id ? { id: s.id, program: s.program, ...(m ? { model: m } : {}) } : s));
+        const dup = findDuplicate(programs, next, next.find(s => s.id === id));
+        saveSpecs(next);
+        return send(200, { ok: true, warning: dup ? t(lang, 'dupWarn', { name: dup }) : '' });
       }
       if (req.method === 'POST' && url.pathname === '/api/enable') {
         const { id, enabled } = await readBody(req);
-        if (!table.agents.some(a => a.id === id)) return send(404, { error: '없는 AI예요' });
+        if (!programs.some(a => a.id === id)) return send(404, { error: t(lang, 'errNoAgent') });
         updateUserAgent(id, { enabled: enabled ? undefined : false });
         await rescan();
         return send(200, { ok: true });
@@ -164,11 +228,11 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       if (req.method === 'POST' && url.pathname === '/api/set-path') {
         // 터미널에서 `which muse`로 나온 경로를 붙여 넣으면 그 위치를 쓴다.
         const { id, path: p } = await readBody(req);
-        const agent = table.agents.find(a => a.id === id);
-        if (!agent) return send(404, { error: '없는 AI예요' });
+        const agent = programs.find(a => a.id === id);
+        if (!agent) return send(404, { error: t(lang, 'errNoAgent') });
         const clean = String(p || '').trim();
-        if (!clean.startsWith('/') && !clean.startsWith('~/')) return send(400, { error: '/로 시작하는 전체 경로를 넣어 주세요' });
-        if (!which(clean)) return send(400, { error: '그 위치에서 실행할 수 있는 파일을 못 찾았어요' });
+        if (!clean.startsWith('/') && !clean.startsWith('~/')) return send(400, { error: t(lang, 'errPathAbs') });
+        if (!which(clean)) return send(400, { error: t(lang, 'errPathNotFound') });
         updateUserAgent(id, { cmd: clean, enabled: undefined });
         await rescan();
         return send(200, { ok: true });
@@ -214,8 +278,8 @@ export async function startServer({ port, mock = false, log = console.log } = {}
   });
   const actual = server.address().port;
   const url = `http://localhost:${actual}`;
-  log(`\n  진리가 뭘까 — ${url}${mock ? '  (가짜 AI 모드)' : ''}\n`);
-  for (const a of agents) log(`  ${a.available ? '●' : '○'} ${a.name.padEnd(8)} ${a.available ? a.resolved : (a.enabled === false ? '꺼 둠' : `${a.cmd} 없음`)}`);
+  log(`\n  ${t(lang, 'title')} — ${url}${mock ? `  (${t(lang, 'mockMode')})` : ''}\n`);
+  for (const a of programs) log(`  ${a.available ? '●' : '○'} ${a.name.padEnd(8)} ${a.available ? a.resolved : (a.enabled === false ? t(lang, 'stOff') : t(lang, 'stInstall'))}`);
   log('');
   return {
     port: actual,

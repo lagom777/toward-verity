@@ -40,7 +40,13 @@
         "opus",
         "sonnet",
         "haiku"
-      ]
+      ],
+      "names": {
+        "ko": "클로드",
+        "en": "Claude",
+        "ja": "クロード",
+        "zh": "Claude"
+      }
     },
     {
       "id": "antigravity",
@@ -56,7 +62,7 @@
       "promptVia": "arg",
       "output": "json",
       "jsonField": "response",
-      "install": "Antigravity 앱을 설치한 뒤 안내에 따라 agy 명령을 설치",
+      "install": "",
       "login": "agy login",
       "status": {
         "args": [
@@ -70,7 +76,20 @@
       ],
       "modelsCmd": [
         "models"
-      ]
+      ],
+      "names": {
+        "ko": "안티그래비티",
+        "en": "Antigravity",
+        "ja": "アンチグラビティ",
+        "zh": "Antigravity"
+      },
+      "installText": {
+        "ko": "Antigravity 앱의 안내에 따라 agy 명령 설치",
+        "en": "Install the agy command by following the Antigravity app's guide",
+        "ja": "Antigravityアプリの案内に従ってagyコマンドをインストール",
+        "zh": "按照Antigravity应用的说明安装agy命令"
+      },
+      "defaultFamily": "gemini"
     },
     {
       "id": "muse",
@@ -99,7 +118,13 @@
       "modelsCmd": [
         "exec",
         "--list-models"
-      ]
+      ],
+      "names": {
+        "ko": "뮤즈",
+        "en": "Muse",
+        "ja": "ミューズ",
+        "zh": "Muse"
+      }
     },
     {
       "id": "gemini",
@@ -123,7 +148,14 @@
       ],
       "env": {
         "GEMINI_CLI_TRUST_WORKSPACE": "true"
-      }
+      },
+      "names": {
+        "ko": "제미나이",
+        "en": "Gemini",
+        "ja": "ジェミニ",
+        "zh": "Gemini"
+      },
+      "defaultFamily": "gemini"
     },
     {
       "id": "codex",
@@ -149,7 +181,13 @@
       "modelArgs": [
         "-m",
         "{model}"
-      ]
+      ],
+      "names": {
+        "ko": "코덱스",
+        "en": "Codex",
+        "ja": "コーデックス",
+        "zh": "Codex"
+      }
     }
   ]
 }
