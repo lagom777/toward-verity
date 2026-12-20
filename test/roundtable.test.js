@@ -66,6 +66,20 @@ test('질문 하나에 모두 답하고, 이어서 서로 반응한다', async (
   assert.ok(reacts.length <= 2); // [PASS]는 빠진다
 });
 
+test('반대 의견 넣기: 켜면 반응 차례의 첫 번째가 반대 과제가 되고, 끄면 없다', () => {
+  const t = new Roundtable({ agents: mocks(), followUps: 2, oppose: true });
+  const order = t.activeAgents();
+  assert.deepEqual(t.planFollowUps(order).map(q => q.task), ['oppose', 'react']);
+  assert.notEqual(t.planFollowUps(order)[0].agentId, order.at(-1).id); // 직전 발언자는 아님
+  assert.match(buildPrompt({ agent: order[0], agents: order, messages: [], task: 'oppose' }), /\[TASK:oppose\] Take the opposing side/);
+  t.followUps = 0;                                   // 반응이 0번이어도 반대 의견은 한 번 나온다
+  assert.deepEqual(t.planFollowUps(order).map(q => q.task), ['oppose']);
+  assert.deepEqual(t.planFollowUps(order.slice(0, 1)), []); // 혼자면 반대할 상대가 없다
+  t.setOppose(false);
+  t.followUps = 2;
+  assert.deepEqual(t.planFollowUps(order).map(q => q.task), ['react', 'react']);
+});
+
 test('AI가 먼저 질문하고, 멈추기는 남은 순서를 버린다', async () => {
   const t = new Roundtable({ agents: mocks(), followUps: 5 });
   let done = waitIdle(t);

@@ -50,6 +50,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     timeoutSec: config.timeoutSec ?? 150,
     historyLimit: config.historyLimit ?? 24,
     idleQuestionSec: config.idleQuestionSec ?? 0,
+    oppose: config.oppose === true,
     lang,
   });
 
@@ -72,7 +73,7 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     active: table.active.has(a.id), available: a.available, auth: a.auth || 'unknown',
   }));
   const state = () => ({ programs: publicPrograms(), participants: publicParticipants() });
-  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
+  const hello = () => ({ lang, langs: LANGS, ...state(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, oppose: table.oppose, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
 
   table.on('message', m => broadcast('message', m));
   table.on('typing', id => broadcast('typing', { agentId: id }));
@@ -247,6 +248,14 @@ export async function startServer({ port, mock = false, log = console.log } = {}
         const { sec } = await readBody(req);
         table.setIdle(sec);
         broadcast('idle', { idleQuestionSec: table.idleQuestionSec });
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/oppose') {
+        // 반대 의견 넣기: 켜면 다음 질문부터 한 명이 일부러 반대편에 선다. 설정에 저장한다.
+        const { on } = await readBody(req);
+        table.setOppose(on);
+        updateUserSetting('oppose', table.oppose ? true : undefined);
+        broadcast('oppose', { oppose: table.oppose });
         return send(200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/open-config') {

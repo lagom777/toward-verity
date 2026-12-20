@@ -283,7 +283,7 @@ function runMock(agent, prompt, lang = 'ko') {
     const msg = agent.mockFail === 'auth' ? `${agent.name}: Authentication error · not signed in` : `${agent.name}: rate limited`;
     return { promise: Promise.reject(new Error(msg)), cancel() {} };
   }
-  const kind = /\[TASK:(open|start)\]/.test(prompt) ? 'open' : prompt.includes('[TASK:react]') ? 'react' : 'answer';
+  const kind = /\[TASK:(open|start)\]/.test(prompt) ? 'open' : /\[TASK:(react|oppose)\]/.test(prompt) ? 'react' : 'answer';
   const lines = (MOCK_LINES[lang] || MOCK_LINES.ko)[kind];
   const text = lines[(mockCounter++ + agent.id.length) % lines.length];
   let timer;

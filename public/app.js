@@ -332,7 +332,7 @@ function addMessage(m) {
     el.appendChild(av);
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ` · ${L('firstQuestion')}` : '');
+    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ` · ${L('firstQuestion')}` : m.kind === 'oppose' ? ` · ${L('opposeTag')}` : '');
     body.appendChild(name);
   }
   const text = document.createElement('div');
@@ -372,6 +372,7 @@ es.addEventListener('hello', e => {
   state.messages = d.messages;
   $('#mode').hidden = !d.mock;
   $('#idleSel').value = String(d.idleQuestionSec || 0);
+  $('#opposeChk').checked = Boolean(d.oppose);
   setBusy(d.busy);
   state.configFile = d.configFile || '';
   state.whichCmd = d.whichCmd || 'which';
@@ -393,6 +394,7 @@ es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applySt
 es.addEventListener('checking', e => { state.checking = JSON.parse(e.data).on; renderSetup(); });
 es.addEventListener('config', e => { state.configFile = JSON.parse(e.data).configFile; renderSetup(); });
 es.addEventListener('idle', e => { $('#idleSel').value = String(JSON.parse(e.data).idleQuestionSec); });
+es.addEventListener('oppose', e => { $('#opposeChk').checked = JSON.parse(e.data).oppose; });
 es.addEventListener('reset', () => {
   state.messages = [];
   log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
@@ -417,6 +419,7 @@ $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message,
 $('#stopBtn').onclick = () => post('/api/stop');
 $('#resetBtn').onclick = () => { if (confirm(L('resetConfirm'))) post('/api/reset'); };
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
+$('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
 $('#exportBtn').onclick = () => {
   const md = [`# ${L('title')}`, '', ...state.messages.map(m => `**${m.role === 'user' ? L('me') : m.name}**: ${m.text}\n`)].join('\n');
   const a = document.createElement('a');

@@ -22,6 +22,7 @@ export function buildPrompt({ agent, agents, messages, task, historyLimit = 24, 
   const tasks = {
     answer: "[TASK:answer] Give your view on the user's last message.",
     react: '[TASK:react] React to the one point in the conversation that bothers you most: rebut, add to it, or ask about it.',
+    oppose: "[TASK:oppose] Take the opposing side on purpose. Give the strongest counter-argument to the view most participants share so far, even if you partly agree with it. Do not pass.",
     open: '[TASK:open] Raise a question of your own that takes the discussion one step deeper, mainly as a one-sentence question to the user or another participant.',
     start: '[TASK:start] Nothing has been said yet. Open the discussion with one interesting question connected to "what is truth?".',
   };
@@ -58,12 +59,13 @@ function shuffle(arr) {
 }
 
 export class Roundtable extends EventEmitter {
-  constructor({ agents, followUps = 2, timeoutSec = 150, historyLimit = 24, idleQuestionSec = 0, lang = 'ko' }) {
+  constructor({ agents, followUps = 2, timeoutSec = 150, historyLimit = 24, idleQuestionSec = 0, oppose = false, lang = 'ko' }) {
     super();
     this.lang = normLang(lang);
     this.agents = agents;
     this.active = new Set(agents.filter(a => a.available).map(a => a.id));
     this.followUps = followUps;
+    this.oppose = Boolean(oppose); // 켜면 반응 차례 중 첫 번째가 일부러 반대편에 선다
     this.timeoutSec = timeoutSec;
     this.historyLimit = historyLimit;
     this.idleQuestionSec = idleQuestionSec;
@@ -124,10 +126,11 @@ export class Roundtable extends EventEmitter {
     if (order.length < 2) return out;
     // 첫 순서와 다르게 섞어서, 같은 AI가 연달아 말하지 않게 한다.
     let prev = order[order.length - 1].id;
-    for (let i = 0; i < this.followUps; i++) {
+    const turns = Math.max(this.followUps, this.oppose ? 1 : 0);
+    for (let i = 0; i < turns; i++) {
       const choices = order.filter(a => a.id !== prev);
       const pick = choices[Math.floor(Math.random() * choices.length)];
-      out.push({ agentId: pick.id, task: 'react' });
+      out.push({ agentId: pick.id, task: this.oppose && i === 0 ? 'oppose' : 'react' });
       prev = pick.id;
     }
     return out;
@@ -187,6 +190,8 @@ export class Roundtable extends EventEmitter {
   }
 
   clearIdle() { if (this.idleTimer) clearTimeout(this.idleTimer); this.idleTimer = null; }
+
+  setOppose(on) { this.oppose = Boolean(on); }
 
   setIdle(sec) { this.idleQuestionSec = Math.max(0, Number(sec) || 0); this.armIdle(); }
 
