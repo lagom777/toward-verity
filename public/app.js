@@ -368,7 +368,7 @@ function addMessage(m) {
     el.appendChild(av);
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ` · ${L('firstQuestion')}` : m.kind === 'oppose' ? ` · ${L('opposeTag')}` : '');
+    name.textContent = m.name + (m.kind === 'open' || m.kind === 'start' ? ` · ${L('firstQuestion')}` : m.kind === 'oppose' ? ` · ${L('opposeTag')}` : m.kind === 'agree' ? ` · ${L('agreeTag')}` : '');
     body.appendChild(name);
   }
   const text = document.createElement('div');
@@ -396,6 +396,26 @@ function notice(text, isError) {
   log.scrollTop = log.scrollHeight;
 }
 
+/** 주고받기 횟수 표시. 목록에 없는 값(설정 파일에 적은 3 같은)은 그대로 하나 더 넣는다. */
+function setRounds(n) {
+  const sel = $('#roundsSel');
+  const v = String(n);
+  if (![...sel.options].some(o => o.value === v)) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = L('roundsN', { n });
+    sel.insertBefore(o, sel.lastElementChild);
+  }
+  sel.value = v;
+  updateUsageWarn();
+}
+
+function updateUsageWarn() {
+  const until = $('#roundsSel').value === '-1';
+  const warn = $('#usageWarn');
+  warn.hidden = !until;
+  if (until) warn.textContent = L('usageWarn', { n: state.maxTurns || 100 });
+}
+
 function setBusy(b) {
   state.busy = b;
   $('#stopBtn').disabled = !b;
@@ -416,6 +436,9 @@ es.addEventListener('hello', e => {
   $('#mode').hidden = !d.mock;
   $('#idleSel').value = String(d.idleQuestionSec || 0);
   $('#opposeChk').checked = Boolean(d.oppose);
+  state.maxTurns = d.maxTurns || 100;
+  setRounds(d.followUps ?? 2);
+  $('#autoEndChk').checked = d.autoEnd !== false;
   setBusy(d.busy);
   state.configFile = d.configFile || '';
   state.whichCmd = d.whichCmd || 'which';
@@ -433,13 +456,20 @@ es.addEventListener('busy', e => setBusy(JSON.parse(e.data).busy));
 es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(L('pass', { name: a.name })); });
 es.addEventListener('agent-error', e => { const d = JSON.parse(e.data); notice(d.message, true); });
 es.addEventListener('agents', e => { const d = JSON.parse(e.data); state.programs = d.programs; state.participants = d.participants; renderAgents(); });
-es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applyStatic(); renderAgents(); renderSessions(); });
+es.addEventListener('lang', e => { state.lang = JSON.parse(e.data).lang; applyStatic(); updateUsageWarn(); renderAgents(); renderSessions(); });
 es.addEventListener('sessions', e => { const d = JSON.parse(e.data); state.sessions = d.sessions; state.currentId = d.currentId; renderSessions(); });
 es.addEventListener('session', e => { const d = JSON.parse(e.data); state.sessions = d.sessions; state.currentId = d.currentId; showMessages(d.messages); renderSessions(); input.focus(); });
 es.addEventListener('checking', e => { state.checking = JSON.parse(e.data).on; renderSetup(); });
 es.addEventListener('config', e => { state.configFile = JSON.parse(e.data).configFile; renderSetup(); });
 es.addEventListener('idle', e => { $('#idleSel').value = String(JSON.parse(e.data).idleQuestionSec); });
 es.addEventListener('oppose', e => { $('#opposeChk').checked = JSON.parse(e.data).oppose; });
+es.addEventListener('rounds', e => setRounds(JSON.parse(e.data).followUps));
+es.addEventListener('autoend', e => { $('#autoEndChk').checked = JSON.parse(e.data).autoEnd; });
+es.addEventListener('agree', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(L('agree', { name: a.name })); });
+es.addEventListener('ended', e => {
+  const d = JSON.parse(e.data);
+  notice(d.reason === 'limit' ? L('endedLimit', { n: d.turns }) : d.reason === 'pass' ? L('endedPass') : L('endedAgree'));
+});
 es.addEventListener('reset', () => {
   state.messages = [];
   log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
@@ -461,7 +491,15 @@ $('#form').addEventListener('submit', async e => {
 });
 $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
-$('#stopBtn').onclick = () => post('/api/stop');
+// 멈추기: 남은 차례를 버리고, 바로 끼어들 수 있게 입력창으로 간다. Esc로도 멈춘다.
+function stopNow() {
+  if (!state.busy) return;
+  post('/api/stop').then(() => { notice(L('stoppedNote')); input.focus(); }).catch(err => notice(err.message, true));
+}
+$('#stopBtn').onclick = stopNow;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.busy && !$('#setup').open) { e.preventDefault(); stopNow(); }
+});
 $('#newSessionBtn').onclick = () => post('/api/reset').catch(err => notice(err.message, true));
 // 단축키: Alt+↑/↓ 위·아래 토론, Alt+1~9 그 번째 토론, Alt+N 새 토론
 document.addEventListener('keydown', e => {
@@ -479,6 +517,8 @@ document.addEventListener('keydown', e => {
 });
 $('#idleSel').onchange = e => post('/api/idle', { sec: Number(e.target.value) });
 $('#opposeChk').onchange = e => post('/api/oppose', { on: e.target.checked });
+$('#roundsSel').onchange = e => { updateUsageWarn(); post('/api/rounds', { n: Number(e.target.value) }); };
+$('#autoEndChk').onchange = e => post('/api/autoend', { on: e.target.checked });
 // ---- 복사·이미지 ----
 function flash(btn, text) { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 900); }
 const plain = s => s.replace(/\*\*(.+?)\*\*/gs, '$1');

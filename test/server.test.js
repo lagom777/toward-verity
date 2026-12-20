@@ -94,3 +94,34 @@ test('토론 세션: 주제별로 나뉘어 저장되고, 목록에서 오가고
     assert.deepEqual(readdirSync(dir).length, 1);
   } finally { srv.close(); }
 });
+
+test('주고받기 횟수·알아서 끝내기: 화면에서 바꾸면 저장되고 다시 열어도 남는다', async () => {
+  const cfg = () => JSON.parse(readFileSync(path.join(process.env.VERITY_HOME, 'agents.json'), 'utf8'));
+  let srv = await startServer({ port: 0, mock: true, log: () => {} });
+  try {
+    let s = await firstEvent(srv.url);
+    assert.equal(s.followUps, 2);
+    assert.equal(s.autoEnd, true);
+    await post(srv.url, '/api/rounds', { n: -1 });         // 멈출 때까지
+    await post(srv.url, '/api/autoend', { on: false });
+    s = await firstEvent(srv.url);
+    assert.equal(s.followUps, -1);
+    assert.equal(s.autoEnd, false);
+    assert.equal(cfg().followUps, -1);
+    assert.equal(cfg().autoEnd, false);
+  } finally { srv.close(); }
+  srv = await startServer({ port: 0, mock: true, log: () => {} });
+  try {
+    let s = await firstEvent(srv.url);
+    assert.equal(s.followUps, -1);
+    assert.equal(s.autoEnd, false);
+    await post(srv.url, '/api/rounds', { n: 2 });           // 기본값으로 돌리면 설정에서 지운다
+    await post(srv.url, '/api/autoend', { on: true });
+    assert.equal(cfg().followUps, undefined);
+    assert.equal(cfg().autoEnd, undefined);
+    await post(srv.url, '/api/rounds', { n: 999 });         // 이상한 값은 범위 안으로
+    s = await firstEvent(srv.url);
+    assert.equal(s.followUps, 50);
+    await post(srv.url, '/api/rounds', { n: 2 });
+  } finally { srv.close(); }
+});

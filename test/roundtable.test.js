@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPrompt, cleanReply, Roundtable } from '../src/roundtable.js';
+import { buildPrompt, cleanReply, splitAgree, normFollowUps, Roundtable } from '../src/roundtable.js';
 import { extractText, runAgent, MOCK_AGENTS, checkAuth, isAuthError } from '../src/agents.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-cli.mjs');
@@ -160,4 +160,91 @@ test('실패한 AI는 그 차례 동안 한 번만 부르고, 로그인 오류�
   await done;
   assert.equal(bad.calls, 2);
   assert.equal(noauth.calls, 1);
+});
+
+// ---- 주고받기 횟수·알아서 끝내기 ----
+// 첫 답은 '답', 반응 차례는 react()가 정한다.
+const scripted = (react, n = 3) => MOCK_AGENTS.slice(0, n).map(a => ({ ...a, available: true,
+  mockReply: p => /\[TASK:answer\]/.test(p) ? '첫 답' : react(a, p) }));
+function run(t, text = '질문') {
+  const ended = [];
+  t.on('ended', e => ended.push(e));
+  const done = waitIdle(t);
+  t.userSays(text);
+  return done.then(() => ended);
+}
+const reacts = t => t.messages.filter(m => m.role === 'agent' && m.kind !== 'answer');
+
+test('주고받기 횟수 값: -1은 멈출 때까지, 나머지는 0~50', () => {
+  assert.equal(normFollowUps(-1), Infinity);
+  assert.equal(normFollowUps('until'), Infinity);
+  assert.equal(normFollowUps(5), 5);
+  assert.equal(normFollowUps(999), 50);
+  assert.equal(normFollowUps(-7), 0);
+  assert.equal(normFollowUps('x'), 2);
+  assert.equal(new Roundtable({ agents: [], followUps: -1 }).followUpsValue, -1);
+});
+
+test('정한 횟수만큼 주고받고, 새 주장이 이어지면 알아서 끝나지 않는다', async () => {
+  const t = new Roundtable({ agents: scripted(a => `${a.name}의 반박`), followUps: 5 });
+  const ended = await run(t);
+  assert.equal(reacts(t).length, 5);
+  assert.deepEqual(ended, []);
+  // 같은 AI가 연달아 말하지 않는다
+  const seq = reacts(t).map(m => m.agentId);
+  assert.ok(seq.every((id, i) => i === 0 || id !== seq[i - 1]));
+});
+
+test('알아서 끝내기: 모두 넘기면 멈춘다', async () => {
+  const t = new Roundtable({ agents: scripted(() => '[PASS]'), followUps: -1 });
+  const ended = await run(t);
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].reason, 'pass');
+  assert.ok(ended[0].turns >= 3 && ended[0].turns < 100);
+});
+
+test('알아서 끝내기: 모두 동의하면 멈추고, 동의 표시는 떼고 보여 준다', async () => {
+  const t = new Roundtable({ agents: scripted(a => `[AGREE] ${a.name}도 동의`), followUps: -1 });
+  const ended = await run(t);
+  assert.equal(ended[0].reason, 'agree');
+  assert.ok(reacts(t).length >= 3);
+  assert.ok(reacts(t).every(m => m.kind === 'agree' && !m.text.includes('[AGREE]')));
+});
+
+test('한 명이라도 새 주장을 하면 처음부터 다시 센다', async () => {
+  let n = 0;
+  // 반응 차례마다 넘기다가, 2번째에 한 번 반박한다 → 그 뒤로 셋 모두 다시 넘겨야 끝난다
+  const t = new Roundtable({ agents: scripted(() => (++n === 2 ? '아니, 그건 틀렸어' : '[PASS]')), followUps: -1 });
+  const ended = await run(t);
+  assert.equal(ended[0].reason, 'pass');
+  assert.ok(ended[0].turns >= 2 + 3);
+  assert.equal(reacts(t).length, 1);
+});
+
+test('알아서 끝내기를 끄면 다들 넘겨도 정한 횟수까지 간다, 멈출 때까지는 상한에서 쉰다', async () => {
+  let calls = 0;
+  const t = new Roundtable({ agents: scripted(() => { calls++; return '[PASS]'; }), followUps: -1, autoEnd: false, maxTurns: 6 });
+  const ended = await run(t);
+  assert.equal(calls, 6);
+  assert.deepEqual(ended.map(e => [e.reason, e.turns]), [['limit', 6]]);
+});
+
+test('토론 중에 횟수를 바꾸면 그 토론에도 바로 적용된다', async () => {
+  const t = new Roundtable({ agents: scripted(a => `${a.name}의 반박`), followUps: 2, maxTurns: 8 });
+  const done = run(t);
+  t.setFollowUps(-1);                                  // 2번 → 멈출 때까지 (상한 8)
+  const ended = await done;
+  assert.equal(reacts(t).length, 8);
+  assert.equal(ended[0].reason, 'limit');
+});
+
+test('동의 규칙은 알아서 끝내기를 켠 반응 차례에만 들어간다', () => {
+  const agents = mocks();
+  const p = o => buildPrompt({ agent: agents[0], agents, messages: [], ...o });
+  assert.match(p({ task: 'react', autoEnd: true }), /\[AGREE\]/);
+  assert.doesNotMatch(p({ task: 'react', autoEnd: false }), /\[AGREE\]/);
+  assert.doesNotMatch(p({ task: 'answer', autoEnd: true }), /\[AGREE\]/);
+  assert.deepEqual(splitAgree('[AGREE] 맞아'), { agree: true, text: '맞아' });
+  assert.deepEqual(splitAgree('[AGREE]'), { agree: true, text: '' });
+  assert.deepEqual(splitAgree('아니야'), { agree: false, text: '아니야' });
 });

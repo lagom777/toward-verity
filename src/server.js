@@ -56,6 +56,8 @@ export async function startServer({ port, mock = false, log = console.log, sessi
   const table = new Roundtable({
     agents: buildParticipants(programs, specs),
     followUps: config.followUps ?? 2,
+    autoEnd: config.autoEnd !== false,
+    maxTurns: config.maxTurns ?? 100,
     timeoutSec: config.timeoutSec ?? 150,
     historyLimit: config.historyLimit ?? 24,
     idleQuestionSec: config.idleQuestionSec ?? 0,
@@ -88,7 +90,7 @@ export async function startServer({ port, mock = false, log = console.log, sessi
   }));
   const state = () => ({ programs: publicPrograms(), participants: publicParticipants() });
   const sessionState = () => ({ sessions: store.list(), currentId: current.id });
-  const hello = () => ({ lang, langs: LANGS, ...state(), ...sessionState(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, oppose: table.oppose, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
+  const hello = () => ({ lang, langs: LANGS, ...state(), ...sessionState(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, oppose: table.oppose, followUps: table.followUpsValue, autoEnd: table.autoEnd, maxTurns: table.maxTurns, configFile: config.file, whichCmd: process.platform === 'win32' ? 'where' : 'which' });
 
   table.on('message', m => {
     broadcast('message', m);
@@ -107,6 +109,8 @@ export async function startServer({ port, mock = false, log = console.log, sessi
   table.on('typing', ids => broadcast('typing', { agentIds: ids }));
   table.on('busy', b => broadcast('busy', { busy: b }));
   table.on('pass', id => broadcast('pass', { agentId: id }));
+  table.on('agree', id => broadcast('agree', { agentId: id }));
+  table.on('ended', e => broadcast('ended', e));
   table.on('agentError', e => broadcast('agent-error', e));
   table.on('agents', () => broadcast('agents', state()));
   table.on('reset', () => broadcast('reset', {}));
@@ -345,6 +349,22 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         table.setOppose(on);
         updateUserSetting('oppose', table.oppose ? true : undefined);
         broadcast('oppose', { oppose: table.oppose });
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/rounds') {
+        // 첫 답 뒤 주고받는 횟수: 2·5·10, -1은 멈출 때까지. 진행 중인 토론에도 바로 적용하고 설정에 저장한다.
+        const { n } = await readBody(req);
+        table.setFollowUps(n);
+        updateUserSetting('followUps', table.followUpsValue === 2 ? undefined : table.followUpsValue);
+        broadcast('rounds', { followUps: table.followUpsValue });
+        return send(200, { ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/autoend') {
+        // 알아서 끝내기: 다들 넘기거나 동의하면 멈춘다. 기본은 켬이라 끌 때만 저장한다.
+        const { on } = await readBody(req);
+        table.setAutoEnd(on);
+        updateUserSetting('autoEnd', table.autoEnd ? undefined : false);
+        broadcast('autoend', { autoEnd: table.autoEnd });
         return send(200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/open-config') {

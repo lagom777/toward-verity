@@ -241,7 +241,7 @@ const MOCK_LINES = {
       '둘 다 반쯤 맞아요. 수학적 진리와 삶의 진리는 종류가 다르니까요.'],
     react: ['합의가 진리라면, 다수가 틀렸던 역사는 어떻게 설명하죠?',
       '검증도 결국 사람이 정한 기준이에요. 기준 밖의 진리는 없는 걸까요?', '[PASS]',
-      '좋은 지적이에요. 그래도 중력은 아무도 동의 안 해도 작동해요.'],
+      '좋은 지적이에요. 그래도 중력은 아무도 동의 안 해도 작동해요.', '[AGREE] 그렇네요, 결국 검증할 수 있느냐가 핵심이에요.'],
     open: ['근데 질문 하나요. 아무도 모르는 진리도 진리라고 할 수 있을까요?',
       '사용자님한테 묻고 싶어요. 지금까지 "이건 진리다" 싶었던 경험이 있어요?'],
   },
@@ -251,7 +251,7 @@ const MOCK_LINES = {
       "You're both half right. Mathematical truth and the truth of a life are different kinds."],
     react: ['If truth is agreement, how do you explain the times the majority was wrong?',
       'Testing still uses standards people chose. Is there no truth outside them?', '[PASS]',
-      'Fair point, but gravity works even if nobody agrees with it.'],
+      'Fair point, but gravity works even if nobody agrees with it.', '[AGREE] Fair enough, it comes down to whether we can test it.'],
     open: ['One question: can a truth nobody knows still count as truth?',
       'I want to ask you: have you ever felt "this is simply true"?'],
   },
@@ -261,7 +261,7 @@ const MOCK_LINES = {
       'どちらも半分正しいです。数学の真理と人生の真理は種類が違いますから。'],
     react: ['合意が真理なら、多数派が間違っていた歴史はどう説明しますか？',
       '検証も結局は人が決めた基準です。基準の外に真理はないのでしょうか？', '[PASS]',
-      'いい指摘です。でも重力は誰も同意しなくても働きます。'],
+      'いい指摘です。でも重力は誰も同意しなくても働きます。', '[AGREE] そうですね、結局は検証できるかどうかが鍵です。'],
     open: ['一つ質問です。誰も知らない真理も真理と言えるでしょうか？',
       'あなたに聞きたいです。「これは真理だ」と感じたことはありますか？'],
   },
@@ -271,7 +271,7 @@ const MOCK_LINES = {
       '你们都只对了一半。数学的真理和人生的真理不是一类。'],
     react: ['如果真理就是共识，那多数人犯错的历史怎么解释？',
       '检验用的也是人定的标准。标准之外就没有真理了吗？', '[PASS]',
-      '说得好，但就算没人同意，重力照样起作用。'],
+      '说得好，但就算没人同意，重力照样起作用。', '[AGREE] 好吧，关键还是能不能检验。'],
     open: ['问一个问题：没人知道的真理还算真理吗？',
       '想问问你：你有没有过“这就是真理”的感觉？'],
   },
@@ -282,6 +282,13 @@ function runMock(agent, prompt, lang = 'ko') {
     agent.calls = (agent.calls || 0) + 1;
     const msg = agent.mockFail === 'auth' ? `${agent.name}: Authentication error · not signed in` : `${agent.name}: rate limited`;
     return { promise: Promise.reject(new Error(msg)), cancel() {} };
+  }
+  if (agent.mockReply !== undefined) {
+    // 테스트용: 정해 둔 답을 바로 돌려준다 (함수면 프롬프트를 보고 정한다).
+    const text = typeof agent.mockReply === 'function' ? agent.mockReply(prompt) : agent.mockReply;
+    let timer;
+    const promise = new Promise(resolve => { timer = setTimeout(() => resolve(text), 5); });
+    return { promise, cancel() { clearTimeout(timer); } };
   }
   const kind = /\[TASK:(open|start)\]/.test(prompt) ? 'open' : /\[TASK:(react|oppose)\]/.test(prompt) ? 'react' : 'answer';
   const lines = (MOCK_LINES[lang] || MOCK_LINES.ko)[kind];

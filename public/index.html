@@ -31,11 +31,21 @@
   </main>
 
   <div id="typing" class="typing" hidden></div>
+  <p id="usageWarn" class="usage-warn" hidden></p>
 
   <footer>
     <div class="tools">
       <button id="askBtn" class="ghost" title="AI 한 명이 의문을 먼저 던져요" data-i18n="askBtn" data-i18n-title="askTitle">AI가 먼저 질문</button>
-      <button id="stopBtn" class="ghost" disabled data-i18n="stopBtn">멈추기</button>
+      <button id="stopBtn" class="ghost stop" disabled data-i18n="stopBtn" data-i18n-title="stopTitle" title="언제든 멈추고 끼어들 수 있어요 (Esc)">■ 멈추기</button>
+      <label class="idle" data-i18n-title="roundsTitle" title="첫 답 뒤에 AI끼리 몇 번 주고받을지"><span data-i18n="roundsLabel">주고받기</span>
+        <select id="roundsSel">
+          <option value="2" data-i18n="rounds2">2번</option>
+          <option value="5" data-i18n="rounds5">5번</option>
+          <option value="10" data-i18n="rounds10">10번</option>
+          <option value="-1" data-i18n="roundsUntil">멈출 때까지</option>
+        </select>
+      </label>
+      <label class="idle" data-i18n-title="autoEndTitle" title="다들 더 할 말이 없거나 의견이 모이면 멈춰요"><input type="checkbox" id="autoEndChk" checked> <span data-i18n="autoEndLabel">알아서 끝내기</span></label>
       <label class="idle"><span data-i18n="idleLabel">조용하면 AI가 먼저 묻기</span>
         <select id="idleSel">
           <option value="0" data-i18n="idleOff">끔</option>
