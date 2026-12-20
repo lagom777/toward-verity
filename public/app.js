@@ -347,11 +347,31 @@ function renderSessions() {
   }
 }
 
+// ---- 맨 아래 따라가기 ----
+// 맨 아래를 보고 있으면 새 글·높이 변화(생각 중 줄, 안내 줄, 입력창 크기)에도 맨 아래에 붙어 있는다.
+// 위로 올려 읽는 중이면 AI 답이 와도 그대로 두고, 내가 보내면 항상 맨 아래로 간다.
+let stick = true;
+const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+let scrollFrame = 0;
+function toBottom(force = false) {
+  if (force) stick = true;
+  if (!stick) return;
+  log.scrollTop = log.scrollHeight;
+  // 글자 그리기·줄바꿈이 끝나 높이가 바뀐 뒤에도 한 번 더
+  cancelAnimationFrame(scrollFrame);
+  scrollFrame = requestAnimationFrame(() => { if (stick) log.scrollTop = log.scrollHeight; });
+}
+log.addEventListener('scroll', () => { stick = nearBottom(); }, { passive: true });
+// 대화 칸 크기가 바뀌면(아래 줄이 생기거나 창 크기가 바뀌면) 다시 붙인다.
+const followResize = new ResizeObserver(() => toBottom());
+followResize.observe(log);
+
 function showMessages(messages) {
-  log.querySelectorAll('.msg, .notice').forEach(n => n.remove());
+  log.querySelectorAll('.msg, .notice').forEach(n => { followResize.unobserve(n); n.remove(); });
   $('#empty').hidden = messages.length > 0;
   state.messages = [];
   messages.forEach(m => { state.messages.push(m); addMessage(m); });
+  toBottom(true);
 }
 
 function addMessage(m) {
@@ -385,7 +405,8 @@ function addMessage(m) {
   copy.onclick = () => navigator.clipboard?.writeText(plain(m.text)).then(() => flash(copy, '✓'));
   el.appendChild(copy);
   log.appendChild(el);
-  log.scrollTop = log.scrollHeight;
+  followResize.observe(el); // 말 칸 높이가 늦게 바뀌어도 따라간다
+  toBottom(m.role === 'user');
 }
 
 function notice(text, isError) {
@@ -393,7 +414,7 @@ function notice(text, isError) {
   el.className = 'notice' + (isError ? ' error' : '');
   el.textContent = text;
   log.appendChild(el);
-  log.scrollTop = log.scrollHeight;
+  toBottom();
 }
 
 /** 주고받기 횟수 표시. 목록에 없는 값(설정 파일에 적은 3 같은)은 그대로 하나 더 넣는다. */
@@ -487,6 +508,7 @@ $('#form').addEventListener('submit', async e => {
   const text = input.value.trim();
   if (!text) return;
   input.value = ''; input.style.height = 'auto';
+  toBottom(true);
   try { await post('/api/say', { text }); } catch (err) { notice(err.message, true); input.value = text; }
 });
 $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));

@@ -29,17 +29,19 @@ test('모델 목록 읽기: 줄 단위·JSON', () => {
 
 test('앱 본체(.app/Contents/MacOS)와 이름이 다른 파일은 CLI로 치지 않는다', { skip: process.platform === 'win32' }, () => {
   const root = mkdtempSync(path.join(tmpdir(), 'tv-app-'));
-  const macos = path.join(root, 'Muse.app', 'Contents', 'MacOS');
+  // 실제 컴퓨터에 깔린 muse와 겹치지 않게, 어디에도 없을 이름을 쓴다 (which는 PATH도 본다).
+  const name = 'tvfakecli' + process.pid;
+  const macos = path.join(root, 'Fake.app', 'Contents', 'MacOS');
   mkdirSync(macos, { recursive: true });
-  const gui = path.join(macos, 'muse');
+  const gui = path.join(macos, name);
   writeFileSync(gui, '#!/bin/sh\n'); chmodSync(gui, 0o755);
   assert.equal(isCliFile(gui), false);
-  assert.equal(which('muse', { paths: [gui] }), null);
+  assert.equal(which(name, { paths: [gui] }), null);
   const bin = path.join(root, 'bin');
   mkdirSync(bin);
-  const real = path.join(bin, 'Muse');          // 대문자 파일
+  const real = path.join(bin, name.toUpperCase()); // 대문자 파일
   writeFileSync(real, '#!/bin/sh\n'); chmodSync(real, 0o755);
-  assert.equal(isCliFile(path.join(bin, 'muse')), false); // 글자가 다르면 아님
+  assert.equal(isCliFile(path.join(bin, name)), false); // 글자가 다르면 아님
   assert.equal(isCliFile(real), true);
 });
 

@@ -1,7 +1,7 @@
 // 앱 밖에서 설치·로그인한 뒤 상태가 바뀌는지: 설치 감시, 로그인 감시, 창으로 돌아올 때 다시 확인
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -12,8 +12,11 @@ const nostatus = path.join(dir, 'nostatus');        // 로그인 확인 명령�
 const script = `#!/bin/sh\nif [ "$1" = "status" ]; then [ -f "${loggedIn}" ] && exit 0 || exit 1; fi\necho '{"result":"ok"}'\n`;
 writeFileSync(nostatus, '#!/bin/sh\necho "Authentication error: not signed in" 1>&2\nexit 1\n');
 chmodSync(nostatus, 0o755);
+// 이 컴퓨터에 실제로 깔린 AI(클로드·안티그래비티·뮤즈…)는 끈다. 켜 두면 실제 로그인 확인이 돌아 느려지고 결과가 흔들린다.
+const defaults = JSON.parse(readFileSync(new URL('../agents.config.json', import.meta.url))).agents.map(a => ({ id: a.id, enabled: false }));
 writeFileSync(path.join(dir, 'agents.json'), JSON.stringify({
   agents: [
+    ...defaults,
     { id: 'fake', name: 'Fake', color: '#123', cmd: cliPath, args: ['-p'], promptVia: 'stdin', output: 'json', jsonField: 'result',
       install: 'curl -fsSL https://example.invalid/install.sh | sh', login: 'fakeai login', status: { args: ['status'] } },
     { id: 'nostatus', name: 'NoStatus', color: '#456', cmd: nostatus, args: ['{prompt}'], promptVia: 'arg', output: 'text', login: 'nostatus login' },
@@ -24,6 +27,7 @@ writeFileSync(path.join(dir, 'agents.json'), JSON.stringify({
 process.env.VERITY_HOME = dir;
 process.env.VERITY_CONFIG = path.join(dir, 'agents.json');
 process.env.VERITY_FAKE_TERMINAL = '1';
+process.env.VERITY_SHELL = '/bin/sh'; // 사용자 셸 설정(zsh·nvm 등)을 읽느라 늦어지지 않게
 process.env.VERITY_WATCH_EVERY_MS = '150';
 process.env.VERITY_RESCAN_GAP_MS = '300';
 const { startServer } = await import('../src/server.js');
@@ -38,7 +42,7 @@ async function snapshot(url) {
 }
 const post = (url, p, body = {}) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
 const prog = (s, id) => s.programs.find(p => p.id === id);
-async function until(fn, ms = 4000) {
+async function until(fn, ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) { const v = await fn(); if (v) return v; await new Promise(r => setTimeout(r, 100)); }
   return fn();
@@ -68,9 +72,12 @@ test('설치·로그인 창을 연 뒤 끝나면 앱이 알아서 반영하고, 
     await post(srv.url, '/api/say', { text: 'hi' });
     s = await until(async () => { const x = await snapshot(srv.url); return prog(x, 'nostatus').auth === 'needs-login' ? x : null; });
     assert.equal(prog(s, 'nostatus').auth, 'needs-login');
-    await new Promise(r => setTimeout(r, 350)); // 자동 확인 간격
-    await post(srv.url, '/api/rescan', { auto: true });
-    s = await snapshot(srv.url);
+    // 자동 확인은 너무 자주 돌지 않게 막혀 있으니, 창으로 돌아오는 것처럼 몇 번 불러 본다.
+    s = await until(async () => {
+      await post(srv.url, '/api/rescan', { auto: true });
+      const x = await snapshot(srv.url);
+      return prog(x, 'nostatus').auth !== 'needs-login' ? x : null;
+    });
     assert.notEqual(prog(s, 'nostatus').auth, 'needs-login');
     assert.equal(prog(s, 'fake').auth, 'ok'); // 확인 명령이 있는 AI는 실제 상태 그대로
   } finally {
