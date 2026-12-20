@@ -13,17 +13,20 @@ function renderAgents() {
   const box = $('#agents');
   box.innerHTML = '';
   for (const a of state.agents) {
+    const needsLogin = a.available && a.auth === 'needs-login';
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'chip' + (!a.available ? ' missing' : a.active ? '' : ' off');
-    b.innerHTML = `<span class="dot"></span><span></span>`;
+    b.className = 'chip' + (!a.available ? ' missing' : needsLogin ? ' login' : a.active ? '' : ' off');
+    b.innerHTML = '<span class="dot"></span><span></span>';
     b.querySelector('.dot').style.background = a.color;
-    b.lastChild.textContent = a.name;
-    b.title = !a.available
-      ? (a.disabled ? '설정에서 꺼 둔 AI예요 (agents.local.json의 enabled)' : `${a.cmd} 명령이 없어요. 설치·로그인 후 다시 실행하세요.`)
+    b.lastChild.textContent = a.name + (needsLogin ? ' · 로그인 필요' : '');
+    b.title = !a.available ? (a.disabled ? '꺼 둔 AI예요' : '설치가 필요해요. 눌러서 AI 연결 열기')
+      : needsLogin ? '눌러서 로그인하기'
       : a.active ? '눌러서 토론에서 빼기' : '눌러서 토론에 넣기';
-    b.disabled = !a.available;
-    b.onclick = () => post('/api/agent', { id: a.id, active: !a.active });
+    b.onclick = () => {
+      if (!a.available || needsLogin) return $('#setup').showModal();
+      post('/api/agent', { id: a.id, active: !a.active });
+    };
     box.appendChild(b);
   }
   renderSetup();
@@ -37,6 +40,29 @@ function codeEl(cmd) {
   return c;
 }
 
+function stateText(a) {
+  if (a.disabled) return ['꺼 둠', ''];
+  if (!a.available) return ['설치 필요', 'warn'];
+  if (state.checking && a.auth === 'unknown') return ['확인 중', ''];
+  if (a.auth === 'needs-login') return ['로그인 필요', 'warn'];
+  if (a.auth === 'ok') return ['연결됨', 'ok'];
+  return ['설치됨', 'ok'];
+}
+
+// 터미널 창에서 이 AI의 로그인·설치 명령을 연다. 끝나고 앱으로 돌아오면 자동으로 다시 확인.
+async function runCommand(kind, a, note) {
+  try {
+    const r = await fetch(`/api/${kind}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: a.id }) }).then(r => r.json());
+    if (r.error) throw new Error(r.error);
+    state.waitingFor = a.id;
+    note.textContent = r.ok
+      ? (kind === 'login' ? '터미널 창이 열렸어요. 브라우저에서 로그인을 마치고 이 창으로 돌아오면 자동으로 다시 확인해요.'
+                          : '터미널 창에서 설치가 끝나면 이 창으로 돌아오세요. 자동으로 다시 찾아요.')
+      : '터미널을 열 수 없었어요. 이 명령을 복사해 터미널에 붙여 넣어 주세요: ';
+    if (!r.ok) note.append(codeEl(r.command));
+  } catch (err) { note.textContent = err.message; }
+}
+
 function renderSetup() {
   const list = $('#setupList');
   list.innerHTML = '';
@@ -47,30 +73,42 @@ function renderSetup() {
     row.innerHTML = '<span class="dot"></span><b></b><span class="state"></span>';
     row.querySelector('.dot').style.background = a.color;
     row.querySelector('b').textContent = a.name;
+    const [txt, cls] = stateText(a);
     const st = row.querySelector('.state');
-    st.textContent = a.available ? '연결됨' : a.disabled ? '꺼 둠' : `${a.cmd} 없음`;
-    if (a.available) st.classList.add('ok');
-    li.appendChild(row);
-    if (a.disabled) {
+    st.textContent = txt;
+    if (cls) st.classList.add(cls);
+    const note = document.createElement('div');
+    note.className = 'step';
+    if (!a.disabled && !a.available && a.install) {
+      if (a.canRunInstall) {
+        const btn = document.createElement('button');
+        btn.className = 'small'; btn.textContent = '설치';
+        btn.onclick = () => runCommand('install', a, note);
+        row.appendChild(btn);
+      }
       const s = document.createElement('div');
       s.className = 'step';
-      s.textContent = '설정 파일에서 이 AI의 "enabled": false를 지우면 켜져요.';
-      li.appendChild(s);
-    } else if (!a.available) {
-      if (a.install) {
-        const s = document.createElement('div');
-        s.className = 'step';
-        s.append('1) 설치: ');
-        s.append(/^[a-z]/i.test(a.install) && !/[가-힣]/.test(a.install) ? codeEl(a.install) : a.install);
-        li.appendChild(s);
-      }
-      if (a.login) {
-        const s = document.createElement('div');
-        s.className = 'step';
-        s.append('2) 터미널에서 ', codeEl(a.login), ' 실행해 로그인');
-        li.appendChild(s);
-      }
+      s.append('설치: ');
+      s.append(a.canRunInstall ? codeEl(a.install) : a.install);
+      li.append(row, s);
+    } else {
+      li.append(row);
     }
+    if (a.available && a.login && a.auth !== 'ok') {
+      const btn = document.createElement('button');
+      btn.className = a.auth === 'needs-login' ? 'small' : 'small ghost';
+      btn.textContent = '로그인';
+      btn.onclick = () => runCommand('login', a, note);
+      row.appendChild(btn);
+    }
+    if (!a.available && a.login && !a.disabled) {
+      const s = document.createElement('div');
+      s.className = 'step';
+      s.append('설치 후 로그인: ', codeEl(a.login));
+      li.append(s);
+    }
+    if (a.disabled) note.textContent = '설정 파일에서 이 AI의 "enabled": false를 지우면 켜져요.';
+    li.append(note);
     list.appendChild(li);
   }
   $('#configFile').textContent = state.configFile ? `설정: ${state.configFile}` : '';
@@ -130,7 +168,7 @@ es.addEventListener('hello', e => {
   setBusy(d.busy);
   state.configFile = d.configFile || '';
   renderAgents();
-  if (!d.agents.some(a => a.available) && !state.shownSetup) { state.shownSetup = true; $('#setup').showModal(); }
+  if (!d.agents.some(a => a.available && a.auth !== 'needs-login') && !state.shownSetup) { state.shownSetup = true; $('#setup').showModal(); }
 });
 es.addEventListener('message', e => { const m = JSON.parse(e.data); state.messages.push(m); addMessage(m); });
 es.addEventListener('typing', e => {
@@ -143,6 +181,7 @@ es.addEventListener('busy', e => setBusy(JSON.parse(e.data).busy));
 es.addEventListener('pass', e => { const a = agentById(JSON.parse(e.data).agentId); if (a) notice(`${a.name}: 더할 말 없음`); });
 es.addEventListener('agent-error', e => { const d = JSON.parse(e.data); notice(d.message, true); });
 es.addEventListener('agents', e => { state.agents = JSON.parse(e.data); renderAgents(); });
+es.addEventListener('checking', e => { state.checking = JSON.parse(e.data).on; renderSetup(); });
 es.addEventListener('config', e => { state.configFile = JSON.parse(e.data).configFile; renderSetup(); });
 es.addEventListener('idle', e => { $('#idleSel').value = String(JSON.parse(e.data).idleQuestionSec); });
 es.addEventListener('reset', () => {
@@ -180,4 +219,10 @@ $('#exportBtn').onclick = () => {
 $('#setupBtn').onclick = () => $('#setup').showModal();
 $('#closeSetupBtn').onclick = () => $('#setup').close();
 $('#rescanBtn').onclick = () => post('/api/rescan').catch(err => notice(err.message, true));
+// 터미널에서 로그인·설치를 마치고 앱으로 돌아오면 다시 확인한다.
+window.addEventListener('focus', () => {
+  if (!state.waitingFor) return;
+  state.waitingFor = null;
+  post('/api/rescan').catch(() => {});
+});
 $('#openConfigBtn').onclick = () => post('/api/open-config').catch(err => notice(err.message, true));

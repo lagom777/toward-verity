@@ -19,7 +19,15 @@
       "output": "json",
       "jsonField": "result",
       "install": "curl -fsSL https://claude.ai/install.sh | bash",
-      "login": "claude"
+      "login": "claude auth login",
+      "status": {
+        "args": [
+          "auth",
+          "status"
+        ],
+        "jsonField": "loggedIn",
+        "expiresField": "loginExpiresAt"
+      }
     },
     {
       "id": "antigravity",
@@ -36,7 +44,13 @@
       "output": "json",
       "jsonField": "response",
       "install": "Antigravity 앱을 설치한 뒤 안내에 따라 agy 명령을 설치",
-      "login": "agy"
+      "login": "agy login",
+      "status": {
+        "args": [
+          "login",
+          "--status"
+        ]
+      }
     },
     {
       "id": "muse",
@@ -86,7 +100,13 @@
       "output": "text",
       "enabled": false,
       "install": "npm install -g @openai/codex",
-      "login": "codex login"
+      "login": "codex login",
+      "status": {
+        "args": [
+          "login",
+          "status"
+        ]
+      }
     }
   ]
 }

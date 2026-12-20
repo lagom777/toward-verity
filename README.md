@@ -11,12 +11,15 @@
 1. [Releases](../../releases)에서 `TowardVerity-…-arm64.dmg`(애플 실리콘) 또는 `TowardVerity-…-x64.dmg`(인텔 맥)를 받아요.
 2. dmg를 열고 **Toward Verity**를 응용 프로그램 폴더로 끌어 넣어요. (옮기지 않고 그 자리에서 열어도 돼요.)
 3. 처음 열 때 "확인되지 않은 개발자" 경고가 나오면: **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 **그래도 열기**를 눌러요. (애플 개발자 인증을 받기 전까지 한 번은 필요해요.)
-4. 앱 위쪽 **AI 연결**에서 쓸 AI를 설치하고 로그인한 뒤 **다시 찾기**를 눌러요.
+4. 앱 위쪽 **AI 연결**을 열어요. AI마다 상태(연결됨·로그인 필요·설치 필요)가 보여요.
+   - **로그인** 버튼: 터미널 창이 열리고 그 AI의 로그인(브라우저 로그인)이 시작돼요. 마치고 앱으로 돌아오면 자동으로 다시 확인해요.
+   - **설치** 버튼: 설치 명령이 정해진 AI는 터미널에서 바로 설치돼요.
+   - 이미 맥에 로그인해 둔 AI는 그 로그인을 그대로 써요. API 키는 필요 없어요.
 
 | AI | 설치 | 로그인 |
 |---|---|---|
-| 클로드 | `curl -fsSL https://claude.ai/install.sh \| bash` | 터미널에서 `claude` |
-| 안티그래비티 | Antigravity 설치 안내대로 `agy` 설치 | 터미널에서 `agy` |
+| 클로드 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| 안티그래비티 | Antigravity 설치 안내대로 `agy` 설치 | `agy login` |
 | 뮤즈 (메타, Muse Code) | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
 | 제미나이 (기본 꺼짐) | `npm install -g @google/gemini-cli` | 터미널에서 `gemini` |
 | 코덱스 (기본 꺼짐) | `npm install -g @openai/codex` | `codex login` |
@@ -26,7 +29,7 @@
 ## 어떻게 굴러가나
 
 1. 내가 질문 → 켜 둔 AI들이 무작위 순서로 한 명씩 답해요. 뒤에 말하는 AI는 앞사람 답을 보고 말해요.
-2. 이어서 몇 번(`followUps`, 기본 2) 서로 반응해요: 반박·보충·질문. 할 말 없으면 넘어가요.
+2. 이어서 몇 번(`followUps`, 기본 2) 서로 반응해요: 반박·보충·질문. 할 말 없으면 넘어가요. 오류가 난 AI는 그 차례 동안 다시 부르지 않고, 로그인 오류면 다시 로그인할 때까지 빠져요.
 3. **AI가 먼저 질문** 버튼, 또는 "조용하면 AI가 먼저 묻기"를 켜 두면 AI가 의문을 먼저 던져요.
 4. 언제든 끼어들 수 있어요. 새로 말하면 진행 중이던 순서는 멈추고 내 말부터 다시 시작해요.
 
@@ -54,7 +57,8 @@
 | `output` | `text` 또는 `json` |
 | `jsonField` | JSON일 때 답이 든 필드 (`result`, `response`, `a.b` 형식 가능) |
 | `enabled` | `false`면 꺼 둠 |
-| `install`, `login` | AI 연결 화면에 보여 줄 설치·로그인 안내 |
+| `install`, `login` | 설치·로그인 명령 (AI 연결 화면의 버튼이 터미널에서 실행) |
+| `status` | 로그인 상태 확인 명령. `{ "args": [...] }`면 종료 코드 0이 로그인, `jsonField`가 있으면 JSON의 그 값이 true여야 로그인 |
 
 그 밖의 설정: `followUps`(답변 뒤 서로 주고받는 횟수), `timeoutSec`(AI 한 명 대기 시간), `historyLimit`(프롬프트에 넣는 최근 대화 수), `idleQuestionSec`(조용하면 먼저 묻기, 0이면 끔).
 

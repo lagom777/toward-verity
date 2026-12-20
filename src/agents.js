@@ -108,6 +108,11 @@ const MOCK_LINES = {
 };
 let mockCounter = 0;
 function runMock(agent, prompt) {
+  if (agent.mockFail) {
+    agent.calls = (agent.calls || 0) + 1;
+    const msg = agent.mockFail === 'auth' ? `${agent.name}: Authentication error · not signed in` : `${agent.name}: rate limited`;
+    return { promise: Promise.reject(new Error(msg)), cancel() {} };
+  }
   const kind = prompt.includes('[과제:먼저질문]') ? 'open' : prompt.includes('[과제:반응]') ? 'react' : 'answer';
   const lines = MOCK_LINES[kind];
   const text = lines[(mockCounter++ + agent.id.length) % lines.length];
@@ -121,3 +126,46 @@ export const MOCK_AGENTS = [
   { id: 'mock-b', name: '데카', color: '#4285f4', mock: true },
   { id: 'mock-c', name: '니체', color: '#8e6cf0', mock: true },
 ];
+
+// ---- 로그인 상태 ----
+const AUTH_ERROR = /auth|log ?in|sign(ed)? ?in|unauthori[sz]ed|\b401\b|credential|token.*(expired|invalid)|expired|로그인|인증/i;
+
+/** CLI 오류 메시지가 로그인 문제처럼 보이면 true */
+export function isAuthError(message) {
+  return AUTH_ERROR.test(String(message || ''));
+}
+
+/**
+ * 로그인 상태 확인. 반환: 'ok' | 'needs-login' | 'unknown'
+ * config의 status: { args, jsonField?, expiresField? }
+ *  - jsonField가 있으면 JSON 출력의 그 값이 true여야 로그인
+ *  - 없으면 종료 코드 0 = 로그인
+ */
+export function checkAuth(agent, { timeoutSec = 10 } = {}) {
+  if (agent.mock) return Promise.resolve('ok');
+  if (!agent.resolved || !agent.status?.args) return Promise.resolve('unknown');
+  return new Promise(resolve => {
+    let out = '';
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    let child;
+    try {
+      child = spawn(agent.resolved, agent.status.args, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' } });
+    } catch { return finish('unknown'); }
+    const timer = setTimeout(() => { child.kill('SIGTERM'); finish('unknown'); }, timeoutSec * 1000);
+    child.stdout.on('data', d => { out += d; });
+    child.on('error', () => { clearTimeout(timer); finish('unknown'); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      const { jsonField, expiresField } = agent.status;
+      if (!jsonField) return finish(code === 0 ? 'ok' : 'needs-login');
+      try {
+        const obj = JSON.parse(out.slice(out.indexOf('{')));
+        if (obj[jsonField] !== true) return finish('needs-login');
+        const exp = expiresField && obj[expiresField];
+        if (exp && Date.parse(exp) < Date.now()) return finish('needs-login');
+        finish('ok');
+      } catch { finish(code === 0 ? 'unknown' : 'needs-login'); }
+    });
+  });
+}

@@ -4,7 +4,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { which, MOCK_AGENTS } from './agents.js';
+import { which, MOCK_AGENTS, checkAuth } from './agents.js';
+import { runInTerminal } from './terminal.js';
 import { Roundtable } from './roundtable.js';
 import { loadConfig, ensureUserConfig } from './config.js';
 import { fixPath } from './env.js';
@@ -51,6 +52,8 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     id: a.id, name: a.name, color: a.color, cmd: a.cmd || 'mock',
     available: a.available, active: table.active.has(a.id), disabled: a.enabled === false,
     install: a.install || '', login: a.login || '',
+    auth: a.auth || 'unknown',
+    canRunInstall: /^(curl|npm|brew|pnpm) /.test(a.install || ''),
   }));
   const hello = () => ({ agents: publicAgents(), messages: table.messages, busy: table.running, mock, idleQuestionSec: table.idleQuestionSec, configFile: config.file });
 
@@ -61,6 +64,19 @@ export async function startServer({ port, mock = false, log = console.log } = {}
   table.on('error', e => broadcast('agent-error', e));
   table.on('agents', () => broadcast('agents', publicAgents()));
   table.on('reset', () => broadcast('reset', {}));
+
+  /** 설치된 AI마다 로그인 상태를 확인한다 (명령을 아는 AI만). */
+  let checking = null;
+  function refreshAuth() {
+    if (checking) return checking;
+    broadcast('checking', { on: true });
+    checking = Promise.all(table.agents.filter(a => a.available).map(async a => {
+      const state = await checkAuth(a);
+      // 확인 명령이 없는 AI는, 실제 호출에서 로그인 오류가 났던 표시를 유지한다.
+      if (state !== 'unknown' || a.auth !== 'needs-login') a.auth = state;
+    })).finally(() => { checking = null; broadcast('agents', publicAgents()); broadcast('checking', { on: false }); });
+    return checking;
+  }
 
   /** 설정을 다시 읽고 AI를 다시 찾는다 (설치·로그인 뒤 "다시 찾기"). */
   function rescan() {
@@ -73,7 +89,9 @@ export async function startServer({ port, mock = false, log = console.log } = {}
     // 사용자가 끈 AI는 그대로 두고, 새로 찾은 AI는 켠다.
     table.active = new Set(fresh.filter(a => a.available && (wasActive.has(a.id) || !prevAvail.has(a.id))).map(a => a.id));
     broadcast('agents', publicAgents());
+    return refreshAuth();
   }
+  refreshAuth();
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -102,7 +120,17 @@ export async function startServer({ port, mock = false, log = console.log } = {}
       if (req.method === 'POST' && url.pathname === '/api/ask') { table.aiAsks(); return send(200, { ok: true }); }
       if (req.method === 'POST' && url.pathname === '/api/stop') { table.stop(); return send(200, { ok: true }); }
       if (req.method === 'POST' && url.pathname === '/api/reset') { table.reset(); return send(200, { ok: true }); }
-      if (req.method === 'POST' && url.pathname === '/api/rescan') { rescan(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && url.pathname === '/api/rescan') { await rescan(); return send(200, { ok: true }); }
+      if (req.method === 'POST' && (url.pathname === '/api/login' || url.pathname === '/api/install')) {
+        // 설정 파일에 적힌 이 AI의 명령만 실행한다 (화면에서 보낸 글자는 실행하지 않음).
+        const { id } = await readBody(req);
+        const agent = table.agents.find(a => a.id === id);
+        const command = url.pathname === '/api/login' ? agent?.login : agent?.install;
+        if (!agent || !command) return send(404, { error: '실행할 명령이 없어요' });
+        if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: '이 AI는 안내를 따라 직접 설치해 주세요' });
+        const r = await runInTerminal(command);
+        return send(200, r);
+      }
       if (req.method === 'POST' && url.pathname === '/api/agent') {
         const { id, active } = await readBody(req);
         table.setActive(id, Boolean(active));

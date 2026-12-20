@@ -1,6 +1,6 @@
 // 원탁 토론 진행자: 누가 언제 말할지 정하고, 대화를 프롬프트로 만든다.
 import { EventEmitter } from 'node:events';
-import { runAgent } from './agents.js';
+import { runAgent, isAuthError } from './agents.js';
 
 const PASS = '[PASS]';
 
@@ -69,9 +69,11 @@ export class Roundtable extends EventEmitter {
     this.generation = 0; // stop()이 오래된 답을 버리게 하는 번호
     this.idleTimer = null;
     this.nudgedSinceUser = false;
+    this.failed = new Set();
   }
 
-  activeAgents() { return this.agents.filter(a => this.active.has(a.id)); }
+  // 로그인이 필요한 AI는 다시 로그인할 때까지 토론에서 뺀다.
+  activeAgents() { return this.agents.filter(a => this.active.has(a.id) && a.auth !== 'needs-login'); }
 
   setActive(id, on) {
     const agent = this.agents.find(a => a.id === id);
@@ -92,6 +94,7 @@ export class Roundtable extends EventEmitter {
     this.stop({ silent: true });
     this.clearIdle();
     this.nudgedSinceUser = false;
+    this.failed = new Set();
     this.addMessage({ role: 'user', text });
     const order = shuffle(this.activeAgents());
     this.queue = order.map(a => ({ agentId: a.id, task: 'answer' }));
@@ -106,6 +109,7 @@ export class Roundtable extends EventEmitter {
     const lastAgent = [...this.messages].reverse().find(m => m.role === 'agent')?.agentId;
     const choices = pool.filter(a => a.id !== lastAgent);
     const agent = (choices.length ? choices : pool)[Math.floor(Math.random() * (choices.length || pool.length))];
+    this.failed = new Set();
     this.queue = [{ agentId: agent.id, task: this.messages.length ? 'open' : 'start' }];
     this.pump();
   }
@@ -132,7 +136,9 @@ export class Roundtable extends EventEmitter {
     while (this.queue.length && gen === this.generation) {
       const turn = this.queue.shift();
       const agent = this.agents.find(a => a.id === turn.agentId);
-      if (!agent || !this.active.has(agent.id)) continue;
+      if (!agent || !this.activeAgents().includes(agent)) continue;
+      // 이번 차례에 이미 실패한 AI는 다시 부르지 않는다.
+      if (this.failed?.has(agent.id)) continue;
       const prompt = buildPrompt({ agent, agents: this.activeAgents(), messages: this.messages, task: turn.task, historyLimit: this.historyLimit });
       this.emit('typing', agent.id);
       const job = runAgent(agent, prompt, { timeoutSec: this.timeoutSec });
@@ -145,7 +151,14 @@ export class Roundtable extends EventEmitter {
         this.addMessage({ role: 'agent', agentId: agent.id, name: agent.name, color: agent.color, text, kind: turn.task });
       } catch (e) {
         if (gen !== this.generation) break;
-        this.emit('error', { agentId: agent.id, message: e.message });
+        this.failed?.add(agent.id);
+        if (isAuthError(e.message)) {
+          agent.auth = 'needs-login';
+          this.emit('agents');
+          this.emit('error', { agentId: agent.id, message: `${agent.name}: 로그인이 필요해요. 위쪽 'AI 연결'에서 로그인을 눌러 주세요.`, needsLogin: true });
+        } else {
+          this.emit('error', { agentId: agent.id, message: `${e.message} (이번엔 ${agent.name} 빼고 이어 갈게요)` });
+        }
       } finally {
         if (gen === this.generation) { this.current = null; this.emit('typing', null); }
       }

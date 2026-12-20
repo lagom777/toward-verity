@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt, cleanReply, Roundtable } from '../src/roundtable.js';
-import { extractText, runAgent, MOCK_AGENTS } from '../src/agents.js';
+import { extractText, runAgent, MOCK_AGENTS, checkAuth, isAuthError } from '../src/agents.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-cli.mjs');
 const mocks = () => MOCK_AGENTS.map(a => ({ ...a, available: true }));
@@ -94,4 +94,45 @@ test('조용하면 AI가 한 번 먼저 묻는다', async () => {
   await done;
   await new Promise(r => setTimeout(r, 2000));
   assert.equal(t.messages.filter(m => m.kind === 'open').length, 1);
+});
+
+test('로그인 상태 확인: JSON·만료·종료 코드', async () => {
+  const base = { name: 'x', resolved: process.execPath };
+  const json = { ...base, status: { args: [FAKE, 'status'], jsonField: 'loggedIn', expiresField: 'loginExpiresAt' } };
+  const code = { ...base, status: { args: [FAKE, 'status'] } };
+  process.env.FAKE_STATUS = 'in';      assert.equal(await checkAuth(json), 'ok');
+  process.env.FAKE_STATUS = 'out';     assert.equal(await checkAuth(json), 'needs-login');
+  process.env.FAKE_STATUS = 'expired'; assert.equal(await checkAuth(json), 'needs-login');
+  process.env.FAKE_STATUS = 'code-out'; assert.equal(await checkAuth(code), 'needs-login');
+  process.env.FAKE_STATUS = 'in';      assert.equal(await checkAuth(code), 'ok');
+  delete process.env.FAKE_STATUS;
+  assert.equal(await checkAuth({ ...base }), 'unknown'); // 확인 명령 없음
+  assert.ok(isAuthError('Authentication error · not signed in'));
+  assert.ok(isAuthError('authentication required'));
+  assert.ok(!isAuthError('rate limited'));
+});
+
+test('실패한 AI는 그 차례 동안 한 번만 부르고, 로그인 오류면 토론에서 뺀다', async () => {
+  const agents = mocks();
+  agents.push({ id: 'bad', name: '고장', color: '#000', mock: true, mockFail: 'other', available: true });
+  agents.push({ id: 'noauth', name: '로그아웃', color: '#000', mock: true, mockFail: 'auth', available: true });
+  const t = new Roundtable({ agents, followUps: 6 });
+  const errors = [];
+  t.on('error', e => errors.push(e));
+  let done = waitIdle(t);
+  t.userSays('질문');
+  await done;
+  const bad = agents.find(a => a.id === 'bad');
+  const noauth = agents.find(a => a.id === 'noauth');
+  assert.equal(bad.calls, 1);
+  assert.equal(noauth.calls, 1);
+  assert.equal(errors.length, 2);
+  assert.equal(noauth.auth, 'needs-login');
+  assert.ok(!t.activeAgents().includes(noauth));
+  // 다음 질문: 고장 난 AI는 다시 한 번 시도, 로그아웃 AI는 안 부름
+  done = waitIdle(t);
+  t.userSays('다음');
+  await done;
+  assert.equal(bad.calls, 2);
+  assert.equal(noauth.calls, 1);
 });
