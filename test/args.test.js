@@ -67,3 +67,10 @@ test('로그인 물음을 찍고 입력을 기다리는 CLI는 제한 시간까�
   await assert.rejects(runAgent(agent, 'hi', { timeoutSec: 30 }).promise, e => /^제미나이: Opening authentication page/.test(e.message) && isAuthError(e.message));
   assert.ok(Date.now() - started < 10000);
 });
+
+test('PowerShell 명령을 알아본다 (윈도우 뮤즈 설치)', async () => {
+  const { isPowerShell } = await import('../src/terminal.js');
+  assert.equal(isPowerShell('irm https://dev.meta.ai/install.ps1 | iex'), true);
+  assert.equal(isPowerShell('curl -fsSL https://claude.ai/install.cmd -o install.cmd'), false);
+  assert.equal(isPowerShell(''), false);
+});

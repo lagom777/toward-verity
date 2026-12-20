@@ -262,6 +262,8 @@ function renderSetup() {
       s.className = 'step';
       s.append(L('installColon'));
       s.append(a.canRunInstall ? codeEl(a.install) : a.install);
+      // 윈도우의 뮤즈처럼 PowerShell에서만 되는 명령은 그렇다고 적는다.
+      if (a.installShell) s.append(` (${a.installShell})`);
       li.append(row, s);
     } else {
       li.append(row);

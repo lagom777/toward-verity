@@ -92,6 +92,7 @@ npx pnpm@10.28.0 app
 - `claude.exe`나 npm으로 깐 `gemini.cmd`처럼 확장자가 붙은 명령을 PATH와 흔한 설치 폴더에서 찾아요.
 - **로그인**·**설치** 버튼은 새 명령 창(cmd)을 열어요.
 - 못 찾으면 명령 창에서 `where claude`로 나온 위치를 **AI 연결**에 붙여 넣으세요.
+- 뮤즈: Muse 데스크톱 앱은 맥 전용이지만, 토론에 쓰는 Muse Code CLI는 메타가 윈도우도 지원해요. 설치 명령(`irm https://dev.meta.ai/install.ps1 | iex`)은 PowerShell용이라, **설치** 버튼은 PowerShell 창을 열어요.
 
 ## 비슷한 오픈소스와 다른 점
 

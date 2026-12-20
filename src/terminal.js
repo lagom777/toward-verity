@@ -6,6 +6,9 @@ import path from 'node:path';
 
 const appleScriptString = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 
+/** PowerShell에서만 도는 명령인지 (예: 뮤즈의 윈도우 설치 `irm … | iex`) */
+export const isPowerShell = command => /^(irm|iwr|Invoke-\w+)\s/i.test(String(command || ''));
+
 /** 반환: { ok: true } 또는 { ok: false, command } (직접 붙여 넣을 명령) */
 export function runInTerminal(command) {
   return new Promise(resolve => {
@@ -14,6 +17,18 @@ export function runInTerminal(command) {
         '-e', `tell application "Terminal" to do script ${appleScriptString(command)}`,
         '-e', 'tell application "Terminal" to activate',
       ], err => resolve(err ? { ok: false, command } : { ok: true }));
+      return;
+    }
+    if (process.platform === 'win32' && isPowerShell(command)) {
+      // PowerShell 명령은 cmd에서 안 돌아서, 임시 .ps1 파일에 적어 새 PowerShell 창에서 실행한다.
+      try {
+        const file = path.join(mkdtempSync(path.join(tmpdir(), 'toward-verity-run-')), 'run.ps1');
+        writeFileSync(file, `${command}\r\n`);
+        const child = spawn('cmd.exe', ['/d', '/c', 'start', '', 'powershell.exe', '-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { detached: true, stdio: 'ignore' });
+        child.on('error', () => resolve({ ok: false, command }));
+        child.unref();
+        setTimeout(() => resolve({ ok: true }), 300);
+      } catch { resolve({ ok: false, command }); }
       return;
     }
     if (process.platform === 'win32') {

@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE, applyLang } from './agents.js';
 import { t, normLang, detectLang, LANGS } from '../public/i18n.js';
-import { runInTerminal } from './terminal.js';
+import { runInTerminal, isPowerShell } from './terminal.js';
+
+// 설치 버튼으로 바로 돌려도 되는 명령 (설정 파일에 적힌 공식 설치 명령만)
+const INSTALL_RE = /^(curl|npm|brew|pnpm|irm) /;
 import { Roundtable } from './roundtable.js';
 import { loadConfig, ensureUserConfig, updateUserAgent, updateUserSetting, USER_DIR } from './config.js';
 import { SessionStore, newSessionId } from './sessions.js';
@@ -71,7 +74,8 @@ export async function startServer({ port, mock = false, log = console.log, sessi
     auth: a.auth || 'unknown',
     path: a.available && !a.mock ? a.resolved : '',
     canPickModel: Boolean(a.modelArgs?.length),
-    canRunInstall: /^(curl|npm|brew|pnpm) /.test(a.install || ''),
+    canRunInstall: INSTALL_RE.test(a.install || ''),
+    installShell: isPowerShell(a.install) ? 'PowerShell' : '',
   }));
   const publicParticipants = () => table.agents.map(a => ({
     id: a.id, program: a.programId, name: a.name, color: a.color, model: a.model || '',
@@ -199,7 +203,7 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         const agent = programs.find(a => a.id === id);
         const command = url.pathname === '/api/login' ? agent?.login : agent?.install;
         if (!agent || !command) return send(404, { error: t(lang, 'errNoCommand') });
-        if (url.pathname === '/api/install' && !/^(curl|npm|brew|pnpm) /.test(command)) return send(400, { error: t(lang, 'errInstallManual') });
+        if (url.pathname === '/api/install' && !INSTALL_RE.test(command)) return send(400, { error: t(lang, 'errInstallManual') });
         const r = await runInTerminal(command);
         return send(200, r);
       }
