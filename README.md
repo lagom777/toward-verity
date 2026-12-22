@@ -4,7 +4,7 @@
 
 - **API 키 필요 없음.** 이미 로그인해 둔 AI 프로그램(Claude Code, Antigravity CLI, Muse Code, Codex…)을 그대로 불러요. 요금은 각자 쓰는 구독에서 나가요.
 - **맥·윈도우 앱.** 설치 파일을 받아서 열면 끝.
-- **내 컴퓨터에서만.** 대화는 밖으로 나가지 않고, AI는 빈 임시 폴더에서 실행돼 내 파일을 건드리지 않아요.
+- **대화를 모으는 서버가 없어요.** 대화는 내 컴퓨터(`~/.toward-verity`)에만 저장돼요. 답을 받을 때는 평소 그 AI를 쓸 때처럼 대화 내용이 각 AI 회사로 보내져요. AI는 빈 임시 폴더에서 실행하고, 도구나 파일을 쓰지 말라고 지시해요.
 
 ## 설치 (macOS)
 
@@ -129,4 +129,4 @@ pnpm start        # 앱 없이 브라우저로: http://localhost:4747
 
 ## 라이선스
 
-MIT
+MIT. Claude Code, Antigravity, Codex, Muse Code, Gemini CLI는 각 회사의 제품이고, 이 앱은 그 회사들이 만들거나 보증한 앱이 아니에요.

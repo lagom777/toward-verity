@@ -1,6 +1,7 @@
 // 서버 전체 흐름: 가짜 AI로 띄워서 언어 바꾸기·참가자 추가/빼기/모델 바꾸기를 API로 확인
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -123,6 +124,19 @@ test('주고받기 횟수·알아서 끝내기: 화면에서 바꾸면 저장되
     s = await firstEvent(srv.url);
     assert.equal(s.followUps, 50);
     await post(srv.url, '/api/rounds', { n: 2 });
+  } finally { srv.close(); }
+});
+
+test('이 컴퓨터 주소로 온 요청에만 답한다 (다른 사이트가 주소를 속여 대화를 읽지 못하게)', async () => {
+  const srv = await startServer({ port: 0, mock: true, log: () => {} });
+  const status = host => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: srv.port, path: '/api/stream', headers: { host } }, res => { resolve(res.statusCode); res.destroy(); }).on('error', reject);
+  });
+  try {
+    assert.equal(await status(`evil.example:${srv.port}`), 403);
+    assert.equal(await status(`localhost.evil.example:${srv.port}`), 403);
+    assert.equal(await status(`localhost:${srv.port}`), 200);
+    assert.equal(await status(`127.0.0.1:${srv.port}`), 200);
   } finally { srv.close(); }
 });
 

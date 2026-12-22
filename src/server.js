@@ -212,6 +212,8 @@ export async function startServer({ port, mock = false, log = console.log, sessi
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    // 이 컴퓨터 주소로 온 요청에만 답한다. 다른 사이트가 자기 주소를 이 컴퓨터로 돌려 대화를 읽어 가지 못하게.
+    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) return send(403, { error: 'forbidden' });
     // 다른 사이트가 이 서버에 요청을 보내지 못하게 막는다.
     if (req.method === 'POST') {
       const origin = req.headers.origin;
