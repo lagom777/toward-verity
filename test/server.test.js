@@ -126,6 +126,17 @@ test('주고받기 횟수·알아서 끝내기: 화면에서 바꾸면 저장되
   } finally { srv.close(); }
 });
 
+test('너무 긴 글은 말없이 자르지 않고 알려 준다', async () => {
+  const srv = await startServer({ port: 0, mock: true, log: () => {} });
+  try {
+    await post(srv.url, '/api/lang', { lang: 'ko' });
+    assert.match((await post(srv.url, '/api/say', { text: '가'.repeat(10001) })).error, /10,001자.*10,000자까지/);
+    assert.deepEqual((await firstEvent(srv.url)).messages, []);
+    assert.equal((await post(srv.url, '/api/say', { text: '가'.repeat(9997) + 'END' })).ok, true);
+    assert.ok((await firstEvent(srv.url)).messages[0].text.endsWith('END'));
+  } finally { srv.close(); }
+});
+
 test('요약 저장 API: 토론이 없으면 알려 주고, 있으면 요약과 쓴 AI를 돌려준다', async () => {
   const srv = await startServer({ port: 0, mock: true, log: () => {} });
   try {

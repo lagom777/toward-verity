@@ -16,6 +16,27 @@ export function normFollowUps(v) {
   return Number.isFinite(n) ? Math.min(50, Math.max(0, n)) : 2;
 }
 
+// 지시문에 넣는 대화의 글자 수. 윈도우는 명령 한 줄이 32,767자까지라, 규칙과 따옴표 처리 몫을 빼고 잡았다.
+const MAX_CHARS = 28000;
+
+/** 지시문에 넣을 대화. 길면 오래된 것부터 빼되, 주제인 첫 말과 사용자의 마지막 말은 늘 남긴다. */
+function historyText(messages, { limit = Infinity, maxChars = MAX_CHARS } = {}) {
+  const line = m => `[${m.role === 'user' ? 'User' : m.name}] ${m.text}`;
+  const keep = new Set([messages[0], messages.findLast(m => m.role === 'user')].filter(Boolean));
+  let left = maxChars;
+  for (const m of keep) left -= line(m).length + 1;
+  let start = messages.length;
+  while (start > 0 && messages.length - start < limit) {
+    const m = messages[start - 1];
+    if (!keep.has(m)) left -= line(m).length + 1;
+    if (left < 0) break;
+    start--;
+  }
+  const old = messages.slice(0, start);
+  const kept = old.filter(m => keep.has(m));
+  return [...kept.map(line), ...(kept.length < old.length ? ['(earlier part omitted)'] : []), ...messages.slice(start).map(line)].join('\n');
+}
+
 /** AI에게 보내는 지시문. 규칙은 영어로 쓰고, 답은 고른 언어로 하게 한다. */
 export function buildPrompt({ agent, agents, messages, task, historyLimit = 24, lang = 'ko', autoEnd = false }) {
   const L = STRINGS[normLang(lang)];
@@ -40,15 +61,13 @@ export function buildPrompt({ agent, agents, messages, task, historyLimit = 24, 
     open: '[TASK:open] Raise a question of your own that takes the discussion one step deeper, mainly as a one-sentence question to the user or another participant.',
     start: '[TASK:start] Nothing has been said yet. Open the discussion with one interesting question connected to "what is truth?".',
   };
-  const history = messages.slice(-historyLimit).map(m =>
-    `[${m.role === 'user' ? 'User' : m.name}] ${m.text}`).join('\n');
   return [
     ...rules,
     '',
     tasks[task] || tasks.answer,
     '',
     '--- Conversation so far ---',
-    history || '(nothing yet)',
+    historyText(messages, { limit: historyLimit }) || '(nothing yet)',
     '---',
     `${agent.name}:`,
   ].join('\n');
@@ -62,14 +81,10 @@ export function splitAgree(text) {
 
 /**
  * 토론 요약 지시문: 중요한 것만 마크다운으로. 제목은 고른 언어로 정해 준다.
- * 긴 토론은 최근 maxChars 글자까지만 넣는다 (CLI 인자 길이·시간 때문에).
+ * 긴 토론은 주제인 첫 말과 최근 것만 넣는다 (historyText).
  */
-export function buildSummaryPrompt({ messages, lang = 'ko', maxChars = 40000 }) {
+export function buildSummaryPrompt({ messages, lang = 'ko', maxChars }) {
   const L = STRINGS[normLang(lang)];
-  const lines = messages.map(m => `[${m.role === 'user' ? 'User' : m.name}] ${m.text}`);
-  let total = 0;
-  let start = lines.length;
-  while (start > 0 && total + lines[start - 1].length < maxChars) total += lines[--start].length + 1;
   return [
     `You are writing a short summary of a roundtable discussion called "${L.title}" so the user can keep it as notes.`,
     'Rules:',
@@ -86,8 +101,7 @@ export function buildSummaryPrompt({ messages, lang = 'ko', maxChars = 40000 }) 
     '[TASK:summary]',
     '',
     '--- Discussion ---',
-    start > 0 ? '(earlier part omitted)' : '',
-    ...lines.slice(start),
+    historyText(messages, { maxChars }),
     '---',
   ].filter(l => l !== '').join('\n');
 }

@@ -1,22 +1,23 @@
 // 고른 모델이 이 계정(요금제)에서 되는지: 가짜 CLI를 실제로 띄워서 확인
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { makeCli } from './make-cli.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'tv-check-'));
 const cli = path.join(dir, 'fakeai');
 // paid 모델은 뮤즈처럼 402, none 모델은 코덱스처럼 '지원 안 함', 나머지는 답한다. 인자: --model 이름 -p 질문
-writeFileSync(cli, `#!/bin/sh
-case "$2" in
-  paid) echo "agent loop failed: model failed: API error 402: Billing verification failed. (billing_error)" 1>&2; exit 1;;
-  none) echo "ERROR: The 'none' model is not supported when using Codex with a ChatGPT account." 1>&2; exit 1;;
-  busy) echo "ERROR: Selected model is at capacity. Please try a different model." 1>&2; exit 1;;
-esac
-echo ok
+makeCli(cli, `
+const errors = {
+  paid: 'agent loop failed: model failed: API error 402: Billing verification failed. (billing_error)',
+  none: "ERROR: The 'none' model is not supported when using Codex with a ChatGPT account.",
+  busy: 'ERROR: Selected model is at capacity. Please try a different model.',
+};
+const error = errors[process.argv[3]];
+if (error) { console.error(error); process.exitCode = 1; } else console.log('ok');
 `);
-chmodSync(cli, 0o755);
 const defaults = JSON.parse(readFileSync(new URL('../agents.config.json', import.meta.url))).agents.map(a => ({ id: a.id, enabled: false }));
 writeFileSync(path.join(dir, 'agents.json'), JSON.stringify({
   lang: 'ko',
@@ -27,9 +28,9 @@ process.env.VERITY_HOME = dir;
 process.env.VERITY_CONFIG = path.join(dir, 'agents.json');
 process.env.VERITY_SHELL = '/bin/sh';
 const { startServer } = await import('../src/server.js');
-const { explainError, errorText, listModels } = await import('../src/agents.js');
+const { explainError, errorText, listModels, which } = await import('../src/agents.js');
 
-test('모델을 고르면 이 계정에서 되는지 불러 보고 알려 준다', { skip: process.platform === 'win32' }, async () => {
+test('모델을 고르면 이 계정에서 되는지 불러 보고 알려 준다', async () => {
   const srv = await startServer({ port: 0, log: () => {} });
   const post = (p, body) => fetch(srv.url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
   const pick = async model => { await post('/api/participants/model', { id: 'fake', model }); return post('/api/participants/check', { id: 'fake' }); };
@@ -46,13 +47,16 @@ test('모델을 고르면 이 계정에서 되는지 불러 보고 알려 준다
   } finally { srv.close(); }
 });
 
-test('모델 목록은 부를 때마다 CLI에 새로 묻고, 설정에 적은 이름은 앞에 한 번만 붙인다', { skip: process.platform === 'win32' }, async () => {
+test('모델 목록은 부를 때마다 CLI에 새로 묻고, 설정에 적은 이름은 앞에 한 번만 붙인다', async () => {
   const bin = path.join(dir, 'lister');
-  writeFileSync(bin, `#!/bin/sh\nread -r line\ncase "$line" in *'"subtype":"initialize"'*) cat "${dir}/list.json";; esac\n`);
-  chmodSync(bin, 0o755);
+  makeCli(bin, `
+const fs = require('fs');
+const asked = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (asked.request.subtype === 'initialize') process.stdout.write(fs.readFileSync(${JSON.stringify(path.join(dir, 'list.json'))}, 'utf8'));
+`);
   const answer = (...ids) => writeFileSync(path.join(dir, 'list.json'), JSON.stringify({ type: 'control_response', response: { response: { models: ids.map(id => ({ value: 'x', resolvedModel: id })) } } }));
   const claude = JSON.parse(readFileSync(new URL('../agents.config.json', import.meta.url))).agents.find(a => a.id === 'claude');
-  const ask = () => listModels({ ...claude, resolved: bin, models: ['m-6'] });
+  const ask = () => listModels({ ...claude, resolved: which(bin), models: ['m-6'] });
   answer('m-5');
   assert.deepEqual(await ask(), ['m-6', 'm-5']);
   answer('m-7', 'm-6');                               // CLI를 업데이트한 뒤

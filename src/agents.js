@@ -192,18 +192,24 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
   if (!run) {
     return { promise: Promise.reject(new Error(t(lang, 'cantRun', { name: agent.name, file: bin }))), cancel() {} };
   }
-  const child = spawn(run.file, run.args, {
-    cwd: SANDBOX_DIR,
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...(agent.env || {}) },
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
+  let child;
+  try {
+    child = spawn(run.file, run.args, {
+      cwd: SANDBOX_DIR,
+      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...(agent.env || {}) },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+  } catch (e) { // 명령이 너무 길면(윈도우 32,767자) 실행하자마자 오류를 던진다
+    return { promise: Promise.reject(new Error(`${agent.name}: ${e.message}`)), cancel() {} };
+  }
   let out = '';
   let err = '';
   let killed = false;
   let giveUpIfAsking = () => {};
   child.stdout.on('data', d => { out += d; giveUpIfAsking(out); });
   child.stderr.on('data', d => { err += d; giveUpIfAsking(err); });
+  child.stdin.on('error', () => {}); // CLI가 질문을 다 읽지 않고 끝나도 앱은 죽지 않게 (이유는 아래 close에서 알린다)
   if (agent.promptVia === 'stdin') child.stdin.write(prompt);
   child.stdin.end();
 

@@ -259,7 +259,7 @@ function renderParticipants() {
     post('/api/participants/add', { program: progSel.value, model }).then(r => { showResult(note, r); checkParticipant(r.id); }).catch(err => { note.textContent = err.message; });
   };
   addRow.append(progSel, modelHolder, btn);
-  const both = programById('antigravity') && programById('gemini');
+  const both = programById('antigravity')?.available && programById('gemini')?.available;
   $('#partHint').textContent = both ? `${L('addHint')} ${L('familyNote')}` : L('addHint');
 }
 
@@ -538,7 +538,7 @@ $('#form').addEventListener('submit', async e => {
   if (!text) return;
   input.value = ''; input.style.height = 'auto';
   toBottom(true);
-  try { await post('/api/say', { text }); } catch (err) { notice(err.message, true); input.value = text; }
+  try { await post('/api/say', { text }); } catch (err) { notice(err.message, true); input.value = text; input.dispatchEvent(new Event('input')); }
 });
 $('#askBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));
 $('#startBtn').onclick = () => post('/api/ask').catch(err => notice(err.message, true));

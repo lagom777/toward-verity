@@ -21,6 +21,7 @@ import { SessionStore, newSessionId } from './sessions.js';
 import { defaultParticipants, buildParticipants, findDuplicate, newParticipantId } from './participants.js';
 import { fixPath, shellWhich } from './env.js';
 
+const MAX_SAY = 10000; // 한 번에 보낼 수 있는 글자 수 (처음 질문과 마지막 말이 함께 지시문에 들어가도 넘치지 않게)
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
@@ -227,9 +228,11 @@ export async function startServer({ port, mock = false, log = console.log, sessi
       }
       if (req.method === 'POST' && url.pathname === '/api/say') {
         const { text } = await readBody(req);
-        if (!text || !String(text).trim()) return send(400, { error: t(lang, 'errEmpty') });
+        const said = String(text ?? '').trim();
+        if (!said) return send(400, { error: t(lang, 'errEmpty') });
+        if (said.length > MAX_SAY) return send(400, { error: t(lang, 'errTooLong', { n: said.length.toLocaleString('en-US'), max: MAX_SAY.toLocaleString('en-US') }) });
         if (!table.activeAgents().length) return send(409, { error: t(lang, 'errNoAgents') });
-        table.userSays(String(text).trim().slice(0, 4000));
+        table.userSays(said);
         return send(200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/summary') {

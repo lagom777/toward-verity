@@ -3,7 +3,7 @@
 질문 하나를 던지면, 내 컴퓨터에 로그인된 AI들이 한 방에 모여 **핵심만 답하고, 서로 반박하고, 가끔 먼저 질문을 던지는** 원탁 토론 앱.
 
 - **API 키 필요 없음.** 이미 로그인해 둔 AI 프로그램(Claude Code, Antigravity CLI, Muse Code, Codex…)을 그대로 불러요. 요금은 각자 쓰는 구독에서 나가요.
-- **맥 앱 하나.** 받아서 응용 프로그램 폴더에 넣고 열면 끝.
+- **맥·윈도우 앱.** 설치 파일을 받아서 열면 끝.
 - **내 컴퓨터에서만.** 대화는 밖으로 나가지 않고, AI는 빈 임시 폴더에서 실행돼 내 파일을 건드리지 않아요.
 
 ## 설치 (macOS)
@@ -30,6 +30,12 @@
 | 코덱스 (기본 꺼짐) | `npm install -g @openai/codex` | `codex login` |
 
 > 뮤즈는 메타의 Muse Code CLI(`muse exec`)로 불러요. 데스크톱 앱 창은 직접 부를 수 없어서예요. Muse Code는 메타 쪽 요금(사용량 또는 Muse Code 요금제)이 따로 들 수 있어요.
+
+## 설치 (윈도우)
+
+1. [Releases](../../releases)에서 `TowardVerity-…-x64.exe`를 받아 열어요. 관리자 권한 없이 내 계정에만 설치되고, 바탕 화면과 시작 메뉴에 아이콘이 생겨요.
+2. "Windows의 PC 보호" 창이 나오면 **추가 정보 → 실행**을 눌러요. (코드 서명 인증서를 받기 전까지 나올 수 있어요.)
+3. 그다음은 위의 맥 4번과 같아요. 다른 점은 아래 '윈도우에서 쓰기'에 있어요.
 
 ## 어떻게 굴러가나
 
@@ -76,26 +82,25 @@
 
 참가자 목록은 `participants`(예: `[{ "id": "claude", "program": "claude", "model": "opus" }]`), 언어는 `lang`(`ko`·`en`·`ja`·`zh`)에 저장돼요.
 
-그 밖의 설정: `followUps`(답변 뒤 서로 주고받는 횟수, -1은 멈출 때까지), `autoEnd`(알아서 끝내기, 기본 true), `maxTurns`(멈출 때까지일 때 상한, 기본 100), `timeoutSec`(AI 한 명 대기 시간), `historyLimit`(프롬프트에 넣는 최근 대화 수), `idleQuestionSec`(조용하면 먼저 묻기, 0이면 끔).
+그 밖의 설정: `followUps`(답변 뒤 서로 주고받는 횟수, -1은 멈출 때까지), `autoEnd`(알아서 끝내기, 기본 true), `maxTurns`(멈출 때까지일 때 상한, 기본 100), `timeoutSec`(AI 한 명 대기 시간), `historyLimit`(프롬프트에 넣는 최근 대화 수. 처음 질문과 내 마지막 말은 늘 들어가요), `idleQuestionSec`(조용하면 먼저 묻기, 0이면 끔).
 
 ## 지원 환경
 
-설치 파일(dmg)은 macOS용만 만들어요. 윈도우에서는 소스에서 바로 켜서 쓸 수 있어요(아래 '윈도우에서 쓰기'). 어떤 AI가 그 컴퓨터에 없으면 '설치 필요'로만 보이고, 나머지 AI끼리 토론해요.
+설치 파일은 macOS용(dmg)과 64비트 윈도우용(exe)을 버전마다 함께 만들어요. 어떤 AI가 그 컴퓨터에 없으면 '설치 필요'로만 보이고, 나머지 AI끼리 토론해요.
 
 ## 윈도우에서 쓰기
-
-설치 파일은 아직 없고, 소스에서 바로 켜요. [Node.js](https://nodejs.org)(22 이상)와 [Git](https://git-scm.com)이 필요해요.
-
-```
-git clone https://github.com/lagom777/toward-verity
-cd toward-verity
-npx pnpm@10.28.0 install
-npx pnpm@10.28.0 app
-```
 
 - `claude.exe`나 npm으로 깐 `gemini.cmd`처럼 확장자가 붙은 명령을 PATH와 흔한 설치 폴더에서 찾아요.
 - **로그인**·**설치** 버튼은 새 명령 창(cmd)을 열어요.
 - 못 찾으면 명령 창에서 `where claude`로 나온 위치를 **AI 연결**에 붙여 넣으세요.
+- 소스에서 바로 켜려면 [Node.js](https://nodejs.org)(22 이상)와 [Git](https://git-scm.com)을 깔고 이렇게 해요:
+
+  ```
+  git clone https://github.com/lagom777/toward-verity
+  cd toward-verity
+  npx pnpm@10.28.0 install
+  npx pnpm@10.28.0 app
+  ```
 - 뮤즈: Muse 데스크톱 앱은 맥 전용이지만, 토론에 쓰는 Muse Code CLI는 메타가 윈도우도 지원해요. 설치 명령(`irm https://dev.meta.ai/install.ps1 | iex`)은 PowerShell용이라, **설치** 버튼은 PowerShell 창을 열어요.
 
 ## 비슷한 오픈소스와 다른 점
@@ -114,11 +119,11 @@ pnpm install
 pnpm app:mock     # 가짜 AI 셋으로 앱 화면 보기 (AI 설치 없이)
 pnpm app          # 실제 AI로 앱 실행
 pnpm test         # 진행 규칙·CLI 실행·멈추기 테스트 (실제 AI 호출 없음)
-pnpm dist         # 맥에서 dist/에 .dmg 만들기
+pnpm dist         # dist/에 설치 파일 만들기 (맥에서는 .dmg, 윈도우에서는 .exe)
 pnpm start        # 앱 없이 브라우저로: http://localhost:4747
 ```
 
-`v0.2.0` 같은 태그를 올리면 GitHub Actions가 맥용 dmg를 만들어 릴리스에 붙여요 (`.github/workflows/release.yml`).
+`v0.11.0` 같은 태그를 올리면 GitHub Actions가 맥용 dmg와 윈도우용 exe를 만들어, 둘 다 켜지는 걸 확인한 뒤 릴리스에 붙여요 (`.github/workflows/release.yml`). 태그 없이 손으로 돌리면 만들어서 켜 보기만 해요.
 
 구조: `electron/main.mjs`(맥 앱 창) · `src/server.js`(로컬 서버·SSE) · `src/roundtable.js`(누가 언제 말할지, 프롬프트) · `src/agents.js`(CLI 어댑터, 가짜 AI) · `src/participants.js`(참가자 = 프로그램 + 모델) · `public/i18n.js`(언어별 문구) · `public/`(화면).
 

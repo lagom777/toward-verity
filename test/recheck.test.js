@@ -1,17 +1,21 @@
 // 앱 밖에서 설치·로그인한 뒤 상태가 바뀌는지: 설치 감시, 로그인 감시, 창으로 돌아올 때 다시 확인
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { makeCli } from './make-cli.mjs';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'tv-recheck-'));
 const cliPath = path.join(dir, 'fakeai');          // 처음엔 없음 → "설치"하면 생김
 const loggedIn = path.join(dir, 'logged-in');       // 있으면 로그인된 것
 const nostatus = path.join(dir, 'nostatus');        // 로그인 확인 명령이 없는 AI (뮤즈처럼)
-const script = `#!/bin/sh\nif [ "$1" = "status" ]; then [ -f "${loggedIn}" ] && exit 0 || exit 1; fi\necho '{"result":"ok"}'\n`;
-writeFileSync(nostatus, '#!/bin/sh\necho "Authentication error: not signed in" 1>&2\nexit 1\n');
-chmodSync(nostatus, 0o755);
+const cli = `
+const fs = require('fs');
+if (process.argv[2] === 'status') process.exitCode = fs.existsSync(${JSON.stringify(loggedIn)}) ? 0 : 1;
+else console.log('{"result":"ok"}');
+`;
+makeCli(nostatus, "console.error('Authentication error: not signed in'); process.exitCode = 1;");
 // 이 컴퓨터에 실제로 깔린 AI(클로드·안티그래비티·뮤즈…)는 끈다. 켜 두면 실제 로그인 확인이 돌아 느려지고 결과가 흔들린다.
 const defaults = JSON.parse(readFileSync(new URL('../agents.config.json', import.meta.url))).agents.map(a => ({ id: a.id, enabled: false }));
 writeFileSync(path.join(dir, 'agents.json'), JSON.stringify({
@@ -48,7 +52,7 @@ async function until(fn, ms = 10000) {
   return fn();
 }
 
-test('설치·로그인 창을 연 뒤 끝나면 앱이 알아서 반영하고, 창으로 돌아오면 다시 확인한다', { skip: process.platform === 'win32' }, async () => {
+test('설치·로그인 창을 연 뒤 끝나면 앱이 알아서 반영하고, 창으로 돌아오면 다시 확인한다', async () => {
   const srv = await startServer({ port: 0, log: () => {} });
   try {
     let s = await snapshot(srv.url);
@@ -56,7 +60,7 @@ test('설치·로그인 창을 연 뒤 끝나면 앱이 알아서 반영하고, 
 
     // 1) 설치 버튼 → 앱 밖에서 설치가 끝나면(파일 생김) 다시 찾기 없이도 "설치됨"
     assert.equal((await post(srv.url, '/api/install', { id: 'fake' })).ok, true);
-    writeFileSync(cliPath, script); chmodSync(cliPath, 0o755);
+    makeCli(cliPath, cli);
     s = await until(async () => { const x = await snapshot(srv.url); return prog(x, 'fake').available && prog(x, 'fake').auth !== 'unknown' ? x : null; });
     assert.equal(prog(s, 'fake').available, true);
     assert.equal(prog(s, 'fake').auth, 'needs-login');

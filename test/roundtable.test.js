@@ -26,6 +26,25 @@ test('프롬프트에 규칙·과제·대화와 답할 언어가 들어간다', 
   assert.match(buildPrompt({ agent: agents[0], agents, task: 'answer', messages: [], lang: 'ja' }), /Reply in Japanese/);
 });
 
+test('토론이 길어져도 처음 질문과 사용자의 마지막 말은 AI에게 보인다', () => {
+  const agents = mocks();
+  const said = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ role: 'agent', name: '데카', text: `의견${from + i}.` }));
+  const ask = messages => buildPrompt({ agent: agents[0], agents, task: 'react', messages });
+  const long = [{ role: 'user', text: '첫 질문?' }, ...said(40), { role: 'user', text: '조금 더 쉽게요.' }, ...said(40, 40)];
+  const p = ask(long);
+  const at = ['첫 질문?', '조금 더 쉽게요.', 'earlier part omitted', '의견56.', '의견79.'].map(s => p.indexOf(s));
+  assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), String(at));
+  assert.ok(!p.includes('의견0.') && !p.includes('의견55.'));
+  // 짧은 토론은 빠짐없이 한 번씩만
+  const short = ask(long.slice(0, 5));
+  assert.equal(short.split('첫 질문?').length, 2);
+  assert.ok(!short.includes('earlier part omitted'));
+  // 긴 글이 여러 개여도 윈도우의 명령 한 줄(32,767자)에 들어간다
+  const huge = ask([{ role: 'user', text: '가'.repeat(10000) + '첫' }, ...said(3), { role: 'user', text: '나'.repeat(10000) + '끝' },
+    { role: 'agent', name: '데카', text: '다'.repeat(20000) }, ...said(3, 3)]);
+  assert.ok(huge.length < 31000 && huge.includes('첫') && huge.includes('끝') && huge.includes('의견5.'), String(huge.length));
+});
+
 test('이름표를 떼어 낸다', () => {
   assert.equal(cleanReply('클로드: 진리는 없다', { name: '클로드' }), '진리는 없다');
   assert.equal(cleanReply('[클로드] 진리는 없다', { name: '클로드' }), '진리는 없다');
@@ -51,6 +70,17 @@ test('실제 CLI처럼 실행: stdin·인자·실패', async () => {
   await assert.rejects(runAgent({ ...base, args: [FAKE] }, 'z'.repeat(30)).promise, /authentication required/);
   delete process.env.FAKE_MODE;
   await assert.rejects(runAgent({ ...base, resolved: null, cmd: 'no-such-cli-xyz' }, 'q').promise, /찾을 수 없어요/);
+});
+
+test('질문을 다 읽지 않고 끝나는 CLI가 있어도 앱은 죽지 않고 이유를 알려 준다', async () => {
+  const broken = { name: '클로드', cmd: 'node', resolved: process.execPath, output: 'text', promptVia: 'stdin', args: ['-e', 'console.error("broken install"); process.exitCode = 1'] };
+  await assert.rejects(runAgent(broken, '가'.repeat(100000)).promise, /broken install/);
+});
+
+test('명령이 너무 길어 실행하지 못해도 그 AI의 오류로 알려 준다', async () => {
+  const agent = { name: '클로드', cmd: 'node', resolved: process.execPath, output: 'text', promptVia: 'arg', args: ['-e', '0', '{prompt}'] };
+  const run = runAgent(agent, '가'.repeat(1000000)); // 여기서 던지면 토론이 멈춘 채로 남는다
+  await assert.rejects(run.promise, /^Error: 클로드: spawn/);
 });
 
 function waitIdle(t) { return new Promise(r => { const h = b => { if (!b) { t.off('busy', h); r(); } }; t.on('busy', h); }); }
@@ -262,7 +292,7 @@ test('요약 지시문: 고른 언어의 제목 다섯 개, 존댓말, 긴 토�
   const long = Array.from({ length: 50 }, (_, i) => ({ role: 'agent', name: 'A', text: `말${i} ` + 'x'.repeat(100) }));
   const cut = buildSummaryPrompt({ messages: long, lang: 'ko', maxChars: 1000 });
   assert.match(cut, /earlier part omitted/);
-  assert.ok(cut.includes('말49') && !cut.includes('말0 '));
+  assert.ok(cut.includes('말49') && cut.includes('말0 ') && !cut.includes('말1 ')); // 주제인 첫 말은 남긴다
   assert.equal(cleanSummary('```markdown\n## 주제\n진리\n```'), '## 주제\n진리');
 });
 
