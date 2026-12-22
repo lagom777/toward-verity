@@ -120,7 +120,8 @@ export function buildArgs(agent, prompt) {
   const base = [...(agent.args || [])];
   if (agent.model && MODEL_RE.test(agent.model) && agent.modelArgs?.length) {
     const extra = agent.modelArgs.map(a => (a === '{model}' ? agent.model : a));
-    const at = base.indexOf('{prompt}');
+    let at = base.indexOf('{prompt}');
+    if (at > 0 && base[at - 1].startsWith('-')) at--; // `-p {prompt}` 사이에 끼면 -p가 모델 인자를 질문으로 읽는다
     base.splice(at >= 0 ? at : base.length, 0, ...extra);
   }
   return base.map(a => (a === '{prompt}' ? prompt : a));
@@ -140,7 +141,9 @@ export function errorText(err, out = '') {
   const lines = String(err || '').split('\n')
     .map(l => l.replace(/^[\s\]\[{}(),"']+/, '').trim())
     .filter(l => l && !/^[\]\[{}(),"':\s]*$/.test(l));
-  return lines.slice(-3).join(' ');
+  // 코덱스는 받은 질문과 상관없는 경고(다른 서버의 로그인 안내 등)까지 찍고 오류를 두 번 쓴다 → 오류라고 적힌 줄이 있으면 그것만 한 번씩
+  const errors = lines.filter(l => /^error\b/i.test(l));
+  return (errors.length ? [...new Set(errors)] : lines).slice(-3).join(' ');
 }
 
 /** JSON 출력에서 답 텍스트를 꺼낸다. "a.b" 같은 경로도 허용. */
@@ -321,6 +324,15 @@ export function isAuthError(message) {
   return AUTH_ERROR.test(String(message || ''));
 }
 
+const PAY_ERROR = /\b402\b|billing[_ ](error|issue|verification)|payment required/i;
+const MODEL_ERROR = /issue with the selected model|model is not supported|model_not_found|not recognized as a known model/i;
+
+/** CLI 오류를 사용자 말로 바꾼다: 로그인·결제·이 계정에 없는 모델이면 그렇게, 아니면 CLI가 낸 글 그대로. */
+export function explainError(message, name, lang) {
+  const key = isAuthError(message) ? 'needLogin' : PAY_ERROR.test(message) ? 'needPay' : MODEL_ERROR.test(message) ? 'noModelAccess' : '';
+  return key ? t(lang, key, { name }) : message;
+}
+
 /**
  * 로그인 상태 확인. 반환: 'ok' | 'needs-login' | 'unknown'
  * config의 status: { args, jsonField?, expiresField? }
@@ -363,11 +375,14 @@ export function checkAuth(agent, { timeoutSec = 10 } = {}) {
 export function parseModelList(text) {
   const names = [];
   const add = n => { if (typeof n === 'string' && MODEL_RE.test(n) && /[a-z]/i.test(n) && !names.includes(n)) names.push(n); };
-  const t = String(text || '').trim();
+  let t = String(text || '').trim();
+  t = t.split('\n').find(l => l.includes('"control_response"')) || t; // 클로드: 줄마다 JSON인 출력에서 초기화 응답만 본다
   try {
     const j = JSON.parse(t.slice(Math.max(0, Math.min(...['[', '{'].map(c => t.indexOf(c)).filter(i => i >= 0)))));
-    const arr = Array.isArray(j) ? j : (j.models || j.data || []);
-    for (const m of arr) add(typeof m === 'string' ? m : (m.id || m.slug || m.name));
+    const arr = Array.isArray(j) ? j : (j.models || j.data || j.response?.response?.models || []);
+    // 코덱스는 고르라고 내놓지 않는 모델도 visibility: 'hide'로 같이 준다.
+    // 클로드의 value는 opus 같은 별칭이라, 정확한 이름인 resolvedModel을 쓴다.
+    for (const m of arr) if (m.visibility !== 'hide') add(typeof m === 'string' ? m : (m.resolvedModel || m.id || m.slug || m.name));
     if (names.length) return names;
   } catch { /* 줄 단위로 */ }
   for (const line of t.split('\n')) {
@@ -378,7 +393,7 @@ export function parseModelList(text) {
   return names;
 }
 
-/** modelsCmd가 있는 AI는 CLI에 모델 목록을 물어본다. 없으면 config의 models. */
+/** modelsCmd가 있는 AI는 CLI에 모델 목록을 물어본다 (modelsInput은 표준 입력으로 보낼 글). config의 models에 적은 이름은 그 앞에 붙인다. */
 export function listModels(agent, { timeoutSec = 20 } = {}) {
   if (!agent.resolved || !agent.modelsCmd) return Promise.resolve(agent.models || []);
   return new Promise(resolve => {
@@ -387,12 +402,14 @@ export function listModels(agent, { timeoutSec = 20 } = {}) {
     if (!run) return resolve(agent.models || []);
     let child;
     try {
-      child = spawn(run.file, run.args, { cwd: SANDBOX_DIR, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1', ...(agent.env || {}) }, windowsHide: true });
+      child = spawn(run.file, run.args, { cwd: SANDBOX_DIR, stdio: [agent.modelsInput ? 'pipe' : 'ignore', 'pipe', 'ignore'], env: { ...process.env, NO_COLOR: '1', ...(agent.env || {}) }, windowsHide: true });
     } catch { return resolve(agent.models || []); }
+    child.stdin?.on('error', () => {}); // CLI가 읽지 않고 끝나도 앱은 멈추지 않게
+    child.stdin?.end(`${agent.modelsInput}\n`);
     const timer = setTimeout(() => killTree(child), timeoutSec * 1000);
     child.stdout.on('data', d => { out += d; });
     child.on('error', () => { clearTimeout(timer); resolve(agent.models || []); });
-    child.on('close', () => { clearTimeout(timer); const l = parseModelList(out); resolve(l.length ? l : (agent.models || [])); });
+    child.on('close', () => { clearTimeout(timer); resolve([...new Set([...(agent.models || []), ...parseModelList(out)])]); });
   });
 }
 

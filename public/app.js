@@ -68,7 +68,7 @@ function renderAgents() {
 }
 
 function openSetup(anchor) {
-  if (!$('#setup').open) $('#setup').showModal();
+  if (!$('#setup').open) { modelLoads = {}; $('#setup').showModal(); renderSetup(); } // 창을 열 때마다 모델 목록을 새로 묻는다
   if (anchor) $(anchor)?.scrollIntoView({ block: 'start' });
   else $('#setup').scrollTop = 0;
 }
@@ -105,10 +105,19 @@ async function runCommand(kind, a, note) {
 
 // 모델 고르기: 기본(CLI 설정 그대로) · CLI가 알려 준 목록 · 직접 입력
 const modelCache = {};
+let modelLoads = {};
+// 창을 열 때마다 프로그램별로 한 번씩 CLI에 묻는다. 새 목록이 오기 전에는 지난번 목록을 보여 주고, 못 받으면 다음에 다시 묻는다.
+function loadModels(programId) {
+  const loads = modelLoads;
+  return loads[programId] ||= post('/api/models', { id: programId })
+    .then(r => { if (r.models?.length) modelCache[programId] = r.models; })
+    .catch(() => {})
+    .then(() => { if (modelCache[programId]) loads[programId].done = true; else delete loads[programId]; });
+}
 function modelSelect(programId, current, note, onPick) {
   const wrap = document.createElement('span');
   const sel = document.createElement('select');
-  const fill = list => {
+  const fill = (list, value) => {
     sel.innerHTML = '';
     const opts = [['', L('modelDefault')], ...list.map(m => [m, m])];
     if (current && !list.includes(current)) opts.push([current, current]);
@@ -118,23 +127,21 @@ function modelSelect(programId, current, note, onPick) {
       o.value = v; o.textContent = tx;
       sel.appendChild(o);
     }
-    sel.value = current || '';
+    sel.value = value;
   };
-  fill(modelCache[programId] || []);
-  // 목록은 처음 열 때 CLI에 물어본다.
-  const load = async () => {
-    if (modelCache[programId]) return fill(modelCache[programId]);
-    modelCache[programId] = [];
-    note.textContent = L('modelLoading');
-    try {
-      const r = await post('/api/models', { id: programId });
-      modelCache[programId] = r.models || [];
-      fill(modelCache[programId]);
-      note.textContent = modelCache[programId].length ? '' : L('modelNoList');
-    } catch { note.textContent = ''; }
-  };
-  sel.addEventListener('focus', load, { once: true });
-  sel.addEventListener('mousedown', load, { once: true });
+  const shown = modelCache[programId];
+  fill(shown || [], current || '');
+  if (!modelLoads[programId]?.done && $('#setup').open) {
+    if (!shown) note.textContent = L('modelLoading');
+    loadModels(programId).then(() => {
+      if (!sel.isConnected) return;
+      const list = modelCache[programId];
+      if (list && String(list) !== String(shown)) fill(list, sel.value);
+      const allDone = Object.keys(modelLoads).every(id => modelCache[id]);
+      if (list && allDone && note.textContent === L('modelLoading')) note.textContent = '';
+      if (!list) note.textContent = L('modelNoList');
+    });
+  }
   sel.onchange = () => {
     if (sel.value !== '__custom__') return onPick(sel.value);
     // Electron에는 prompt()가 없어서 입력칸을 바로 보여 준다.
@@ -149,8 +156,25 @@ function modelSelect(programId, current, note, onPick) {
     input.focus();
   };
   wrap.append(sel);
-  wrap.reload = () => fill(modelCache[programId] || []);
   return wrap;
+}
+
+// 쓸 수 있는 모델은 요금제마다 달라서, 고르면 한 번 불러 보고 그 참가자 줄에 되는지 적는다.
+const checks = {}; // 참가자 id → { text, cls }
+async function checkParticipant(id) {
+  const c = checks[id] = { text: L('checkWait'), cls: '' };
+  paintCheck(id);
+  try {
+    const r = await post('/api/participants/check', { id });
+    c.text = r.message; c.cls = r.ok ? 'ok' : 'warn';
+  } catch (err) { c.text = err.message; c.cls = 'warn'; }
+  if (checks[id] === c) paintCheck(id); // 그 사이 다른 모델을 골랐으면 버린다
+}
+function paintCheck(id) {
+  const el = [...document.querySelectorAll('#partList .check')].find(e => e.dataset.id === id);
+  if (!el) return;
+  el.textContent = checks[id]?.text || '';
+  el.className = `check ${checks[id]?.cls || ''}`;
 }
 
 function showResult(note, r) { note.textContent = r?.warning || ''; note.classList.toggle('warn', Boolean(r?.warning)); }
@@ -175,10 +199,11 @@ function renderParticipants() {
     row.querySelector('.dot').style.background = a.color;
     row.querySelector('b').textContent = a.name;
     if (program?.canPickModel && program.available) {
+      row.querySelector('b').textContent = program.name; // 모델은 옆 칸에 보인다
       const sp = document.createElement('span');
       sp.className = 'model';
       sp.append(modelSelect(a.program, a.model, note, m =>
-        post('/api/participants/model', { id: a.id, model: m }).then(r => showResult(note, r)).catch(err => { note.textContent = err.message; })));
+        post('/api/participants/model', { id: a.id, model: m }).then(r => { showResult(note, r); checkParticipant(a.id); }).catch(err => { note.textContent = err.message; })));
       row.append(sp);
     }
     const st = document.createElement('span');
@@ -193,10 +218,14 @@ function renderParticipants() {
     rm.className = 'small ghost icon';
     rm.textContent = '×';
     rm.title = L('removeTitle');
-    rm.onclick = () => post('/api/participants/remove', { id: a.id }).then(() => showResult(note)).catch(err => { note.textContent = err.message; });
+    rm.onclick = () => post('/api/participants/remove', { id: a.id }).then(() => { delete checks[a.id]; showResult(note); }).catch(err => { note.textContent = err.message; });
     row.append(rm);
-    li.append(row);
+    const check = document.createElement('div');
+    check.className = 'check';
+    check.dataset.id = a.id;
+    li.append(row, check);
     list.appendChild(li);
+    paintCheck(a.id);
   }
   // 추가 줄: 프로그램 + 모델 + 추가
   const addRow = $('#addRow');
@@ -227,7 +256,7 @@ function renderParticipants() {
     // 직접 입력칸이 떠 있으면 그 값을 쓴다
     const typed = modelHolder.querySelector('input');
     const model = typed ? typed.value.trim() : chosenModel;
-    post('/api/participants/add', { program: progSel.value, model }).then(r => showResult(note, r)).catch(err => { note.textContent = err.message; });
+    post('/api/participants/add', { program: progSel.value, model }).then(r => { showResult(note, r); checkParticipant(r.id); }).catch(err => { note.textContent = err.message; });
   };
   addRow.append(progSel, modelHolder, btn);
   const both = programById('antigravity') && programById('gemini');
@@ -642,7 +671,7 @@ $('#summaryBtn').onclick = async () => {
 
 $('#setupBtn').onclick = () => openSetup();
 $('#closeSetupBtn').onclick = () => $('#setup').close();
-$('#rescanBtn').onclick = () => post('/api/rescan').catch(err => notice(err.message, true));
+$('#rescanBtn').onclick = () => { modelLoads = {}; post('/api/rescan').catch(err => notice(err.message, true)); };
 // 앱 밖(터미널·브라우저)에서 설치·로그인하고 돌아오면 다시 확인한다. 너무 잦은 확인은 서버가 걸러 낸다.
 const recheck = () => post('/api/rescan', { auto: true }).catch(() => {});
 window.addEventListener('focus', recheck);

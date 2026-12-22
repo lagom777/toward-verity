@@ -110,6 +110,10 @@ button.icon { padding: 0 8px; font-size: 15px; line-height: 22px; }
 .add-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
 .add-row input { font: 12px ui-monospace, Menlo, monospace; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 #partNote.warn { color: #c4831f; }
+#partList .check { font-size: 12px; color: var(--muted); margin-top: 4px; }
+#partList .check:empty { display: none; }
+#partList .check.ok { color: #2f9e5b; }
+#partList .check.warn { color: #c4831f; }
 .chip.add { border-style: dashed; color: var(--muted); }
 #langSel { font-size: 12px; }
 

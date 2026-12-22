@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE, applyLang } from './agents.js';
+import { which, MOCK_AGENTS, checkAuth, listModels, MODEL_RE, applyLang, runAgent, explainError } from './agents.js';
 import { t, normLang, detectLang, LANGS } from '../public/i18n.js';
 import { runInTerminal, isPowerShell } from './terminal.js';
 
@@ -299,7 +299,7 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         const dup = findDuplicate(programs, specs, spec);
         saveSpecs([...specs, spec]);
         // 겹쳐도 막지는 않고 알려만 준다.
-        return send(200, { ok: true, warning: dup ? t(lang, 'dupWarn', { name: dup }) : '' });
+        return send(200, { ok: true, id: spec.id, warning: dup ? t(lang, 'dupWarn', { name: dup }) : '' });
       }
       if (req.method === 'POST' && url.pathname === '/api/participants/remove') {
         const { id } = await readBody(req);
@@ -318,6 +318,18 @@ export async function startServer({ port, mock = false, log = console.log, sessi
         const dup = findDuplicate(programs, next, next.find(s => s.id === id));
         saveSpecs(next);
         return send(200, { ok: true, warning: dup ? t(lang, 'dupWarn', { name: dup }) : '' });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/participants/check') {
+        // 쓸 수 있는 모델은 요금제마다 다르고 CLI마다 알려 주는 방식도 달라서, 한 번 짧게 불러 보고 판단한다.
+        const { id } = await readBody(req);
+        const agent = table.agents.find(a => a.id === id);
+        if (!agent?.available) return send(404, { error: t(lang, 'errNoAgent') });
+        try {
+          await runAgent(agent, 'Reply with only: ok', { timeoutSec: 60, lang }).promise;
+          return send(200, { ok: true, message: t(lang, 'checkOk') });
+        } catch (e) {
+          return send(200, { ok: false, message: explainError(e.message, agent.name, lang) });
+        }
       }
       if (req.method === 'POST' && url.pathname === '/api/enable') {
         const { id, enabled } = await readBody(req);

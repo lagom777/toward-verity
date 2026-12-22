@@ -1,6 +1,6 @@
 // 원탁 토론 진행자: 누가 언제 말할지 정하고, 대화를 프롬프트로 만든다.
 import { EventEmitter } from 'node:events';
-import { runAgent, isAuthError } from './agents.js';
+import { runAgent, isAuthError, explainError } from './agents.js';
 import { STRINGS, normLang, t } from '../public/i18n.js';
 
 const PASS = '[PASS]';
@@ -295,7 +295,7 @@ export class Roundtable extends EventEmitter {
             this.emit('agents');
             this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'needLogin', { name: agent.name }), needsLogin: true });
           } else {
-            this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'skipAgent', { msg: e.message, name: agent.name }) });
+            this.emit('agentError', { agentId: agent.id, message: t(this.lang, 'skipAgent', { msg: explainError(e.message, agent.name, this.lang), name: agent.name }) });
           }
         } finally {
           if (gen === this.generation) { thinking.delete(agent.id); this.emit('typing', [...thinking]); }

@@ -37,11 +37,15 @@
         "--model",
         "{model}"
       ],
-      "models": [
-        "opus",
-        "sonnet",
-        "haiku"
+      "modelsCmd": [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose"
       ],
+      "modelsInput": "{\"type\":\"control_request\",\"request_id\":\"models\",\"request\":{\"subtype\":\"initialize\"}}",
       "names": {
         "ko": "클로드",
         "en": "Claude",
@@ -185,6 +189,10 @@
       "modelArgs": [
         "-m",
         "{model}"
+      ],
+      "modelsCmd": [
+        "debug",
+        "models"
       ],
       "names": {
         "ko": "코덱스",

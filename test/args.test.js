@@ -11,6 +11,9 @@ test('모델을 고르면 모델 인자가 프롬프트 앞에 들어가고, 안
   assert.deepEqual(buildArgs({ ...muse, model: 'muse-pro' }, 'Q'), ['exec', '--max-model-steps', '4', '--model', 'muse-pro', 'Q']);
   const claude = { args: ['-p', '--output-format', 'json'], modelArgs: ['--model', '{model}'], model: 'opus' };
   assert.deepEqual(buildArgs(claude, 'Q'), ['-p', '--output-format', 'json', '--model', 'opus']);
+  // `-p 질문`은 떼어 놓지 않는다 (안티그래비티·제미나이)
+  const agy = { args: ['-p', '{prompt}', '--output-format', 'json'], modelArgs: ['--model', '{model}'], model: 'gemini-4-neon-low' };
+  assert.deepEqual(buildArgs(agy, 'Q'), ['--model', 'gemini-4-neon-low', '-p', 'Q', '--output-format', 'json']);
   // 이상한 모델 이름은 무시
   assert.deepEqual(buildArgs({ ...muse, model: 'x; rm -rf ~' }, 'Q'), ['exec', '--max-model-steps', '4', 'Q']);
 });
@@ -24,6 +27,10 @@ test('오류 글에서 괄호 찌꺼기를 빼고, JSON 오류면 message만', (
 test('모델 목록 읽기: 줄 단위·JSON', () => {
   assert.deepEqual(parseModelList('Available models:\ngemini-4-hydrogen-medium (default)\n- gemini-4-helium-high\n'), ['gemini-4-hydrogen-medium', 'gemini-4-helium-high']);
   assert.deepEqual(parseModelList('[{"id":"llama-5"},{"slug":"muse-pro-2"}]'), ['llama-5', 'muse-pro-2']);
+  // 코덱스(codex debug models): 숨긴 모델은 뺀다
+  assert.deepEqual(parseModelList('{"models":[{"slug":"gpt-reserve","visibility":"hide"},{"slug":"gpt-5.6-luna","visibility":"list"}]}'), ['gpt-5.6-luna']);
+  // 클로드(초기화 응답): 별칭 말고 정확한 이름, 겹치면 한 번만, 다른 줄이 섞여도 읽는다
+  assert.deepEqual(parseModelList('{"type":"system","subtype":"hook_started"}\n{"type":"control_response","response":{"response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5"},{"value":"opus","resolvedModel":"claude-opus-5-5"},{"value":"sonnet","resolvedModel":"claude-sonnet-5-5"}]}}}'), ['claude-opus-5-5', 'claude-sonnet-5-5']);
   assert.deepEqual(parseModelList(''), []);
 });
 
