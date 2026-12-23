@@ -233,7 +233,7 @@ export function runAgent(agent, prompt, { timeoutSec = 150, lang = 'ko' } = {}) 
       clearTimeout(timer);
       if (killed) return reject(new Error(t(lang, 'stopped')));
       if (code !== 0 && !out.trim()) {
-        const msg = errorText(err, out) || `종료 코드 ${code}`;
+        const msg = errorText(err, out) || t(lang, 'exitCode', { code });
         return reject(new Error(`${agent.name}: ${msg}`));
       }
       try { resolve(extractText(out, agent)); } catch (e) { reject(new Error(`${agent.name}: ${e.message}`)); }

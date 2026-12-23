@@ -1,69 +1,71 @@
-# Toward Verity — 진리가 뭘까
+# Toward Verity
 
-질문 하나를 던지면, 내 컴퓨터에 로그인된 AI들이 한 방에 모여 **핵심만 답하고, 서로 반박하고, 가끔 먼저 질문을 던지는** 원탁 토론 앱.
+[한국어](README.ko.md)
 
-<img src="docs/debate.png" width="640" alt="탕수육은 부먹인지 찍먹인지를 두고 클로드, 코덱스, 안티그래비티가 서로 반박하는 토론">
+Ask one question, and the AIs you're logged in to on your computer sit down together. **They answer briefly, push back on each other, and sometimes ask a question of their own.**
 
-- **API 키 필요 없음.** 이미 로그인해 둔 AI 프로그램(Claude Code, Antigravity CLI, Muse Code, Codex…)을 그대로 불러요. 요금은 각자 쓰는 구독에서 나가요.
-- **맥·윈도우 앱.** 설치 파일을 받아서 열면 끝.
-- **대화를 모으는 서버가 없어요.** 대화는 내 컴퓨터(`~/.toward-verity`)에만 저장돼요. 답을 받을 때는 평소 그 AI를 쓸 때처럼 대화 내용이 각 AI 회사로 보내져요. AI는 빈 임시 폴더에서 실행하고, 도구나 파일을 쓰지 말라고 지시해요.
+<img src="docs/debate.png" width="640" alt="Claude, Codex and Antigravity arguing about whether time really flows">
 
-## 알아 두세요
+- **No API keys.** It runs the AI programs you already use (Claude Code, Codex, Antigravity CLI, Muse Code…). Usage comes out of your own subscriptions.
+- **A desktop app for Mac and Windows.** Download it, open it, done.
+- **No server collecting your chats.** Discussions are saved only on your computer (`~/.toward-verity`). When an AI answers, the conversation is sent to that AI's company, just like when you use it on its own. Each AI runs in an empty temporary folder and is told not to use tools or files.
 
-- Toward Verity는 개인이 만든 비공식 앱이에요. Anthropic·Google·Meta·OpenAI가 만들거나 보증한 앱이 아니에요.
-- 이 앱은 각자 컴퓨터에 설치하고 로그인한 AI 프로그램을 부를 뿐이에요. 사용료와 이용 약관은 각자 계정의 요금제와 약관을 따라요. 예를 들어 Muse Code는 유료 구독이 필요해요.
-- 회사·제품 이름은 어떤 프로그램을 부르는지 알려 주려고만 쓰고, 각 회사의 로고는 쓰지 않아요.
+## Good to know
 
-## 설치 (macOS)
+- Toward Verity is an unofficial app made by one person. It isn't made or endorsed by Anthropic, Google, Meta or OpenAI.
+- It only calls the AI programs you installed and logged in to on your own computer. Costs and terms of use follow your own account's plan and terms. Muse Code, for example, needs a paid subscription.
+- Company and product names are used only to say which program is being called. The app doesn't use any company's logo.
 
-1. [Releases](../../releases)에서 `TowardVerity-…-arm64.dmg`(애플 실리콘) 또는 `TowardVerity-…-x64.dmg`(인텔 맥)를 받아요.
-2. dmg를 열고 **Toward Verity**를 응용 프로그램 폴더로 끌어 넣어요. (옮기지 않고 그 자리에서 열어도 돼요.)
-3. 처음 열 때 "확인되지 않은 개발자" 경고가 나오면: **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 **그래도 열기**를 눌러요. (애플 개발자 인증을 받기 전까지 한 번은 필요해요.) 그래도 "손상되어 열 수 없음"이 나오면 터미널에서 `xattr -dr com.apple.quarantine "/Applications/Toward Verity.app"`을 실행한 뒤 다시 열어요.
-4. 앱 위쪽 **AI 연결**을 열어요. 위에는 **토론 참가자**, 아래에는 **AI 프로그램**과 상태(연결됨·로그인 필요·설치 필요)가 보여요.
-   - **참가자 = 프로그램 + 모델**: '+ 참가자'에서 프로그램과 모델을 골라 넣어요. 같은 프로그램도 모델을 달리해 여러 명 넣을 수 있어요(예: 클로드(opus)와 클로드(haiku)). 같은 모델이 겹치면 알려 줘요.
-   - 제미나이(Gemini CLI)는 기본으로 꺼져 있어요. 구글이 개인 계정의 Gemini CLI 로그인을 막고 안티그래비티로 옮기게 했기 때문이에요. API 키나 Google Cloud 계정으로 쓰는 경우에만 **켜기**를 누르세요.
-   - **로그인** 버튼: 터미널 창이 열리고 그 AI의 로그인(브라우저 로그인)이 시작돼요. 마치고 앱으로 돌아오면 자동으로 다시 확인해요.
-   - **설치** 버튼: 설치 명령이 정해진 AI는 터미널에서 바로 설치돼요.
-   - 이미 맥에 로그인해 둔 AI는 그 로그인을 그대로 써요. API 키는 필요 없어요.
-   - **모델**: '기본'이면 각 CLI에 설정된 모델을 써요. 목록은 이 창을 열 때마다 이 컴퓨터의 CLI에 물어본 것이고, 버전까지 붙은 정확한 이름(예: `claude-opus-5-6`)으로 나와요. CLI가 오래되면 최신 모델이 빠질 수 있으니 업데이트하세요. 목록에 없는 모델은 직접 입력하거나 `agents.config.json`의 `models`에 적어 두면 돼요. 쓸 수 있는 모델은 요금제마다 달라서, 참가자를 넣거나 모델을 바꾸면 한 번 짧게 불러 보고(사용량이 조금 들어요) 이 계정에서 되는지 알려 줘요.
-   - **언어**: 오른쪽 위에서 한국어·English·日本語·中文을 고르면 화면과 AI 답이 그 언어로 바뀌어요. 다른 언어로 물으면 AI는 그 언어로 답해요.
-   - 앱은 터미널과 같은 경로(nvm 등 포함)에서 AI를 찾아요. 깔려 있는데 '설치 필요'로 나오면 **위치 직접 지정**에 터미널의 `which 명령` 결과를 붙여 넣으세요.
+## Install (macOS)
 
-| AI | 설치 | 로그인 |
+1. Get `TowardVerity-…-arm64.dmg` (Apple silicon) or `TowardVerity-…-x64.dmg` (Intel) from [Releases](../../releases).
+2. Open the dmg and drag **Toward Verity** into Applications. (It also runs from where it is.)
+3. The app isn't signed with an Apple developer certificate yet, so macOS warns you the first time. Go to **System Settings → Privacy & Security**, scroll to the bottom and click **Open Anyway**. If macOS still says the app is damaged and can't be opened, run `xattr -dr com.apple.quarantine "/Applications/Toward Verity.app"` in Terminal and open it again.
+4. Open **AI setup** at the top of the app. It lists the **participants** first, then the **AI programs** and their status (connected, login needed, not installed).
+   - **A participant is a program plus a model.** Pick both under **+ Participant**. You can add the same program more than once with different models, for example Claude (opus) and Claude (haiku). The app tells you when two participants use the same model.
+   - Gemini CLI is off by default, because Google no longer lets personal accounts sign in to it and points them to Antigravity. **Turn on** is there if you use it with an API key or a Google Cloud account.
+   - **Log in** opens a terminal window and starts that AI's own login in your browser. When you come back to the app, it checks again by itself.
+   - **Install** runs that AI's install command in a terminal, where there is one.
+   - An AI you're already logged in to just works.
+   - **Models**: "Default" uses whatever the CLI is set to. The list is asked from the CLIs on your computer each time you open this window, with exact names such as `claude-opus-5-6`. An old CLI may not know the newest models, so keep it updated. If a model isn't listed, type its name or add it to `models` in the settings file. Plans differ, so when you add a participant or change a model the app makes one short call (it uses a little of your quota) and tells you if your account can use it.
+   - **Language**: pick English, 한국어, 日本語 or 中文 at the top right. It changes the app and the AIs' answers. If you write in another language, they answer in that one.
+   - The app looks for the AIs in the same places your terminal does, including nvm. If one is installed but shows as missing, click **Set the location** and paste the output of `which <command>`.
+
+| AI | Install | Log in |
 |---|---|---|
-| 클로드 | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
-| 안티그래비티 | Antigravity 설치 안내대로 `agy` 설치 | `agy login` |
-| 뮤즈 (메타, Muse Code) | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
-| 제미나이 (기본 꺼짐) | `npm install -g @google/gemini-cli` | 터미널에서 `gemini` |
-| 코덱스 (기본 꺼짐) | `npm install -g @openai/codex` | `codex login` |
+| Claude | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| Codex | `npm install -g @openai/codex` | `codex login` |
+| Antigravity | Install `agy` by following the Antigravity guide | `agy login` |
+| Muse (Meta's Muse Code) | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
+| Gemini (off by default) | `npm install -g @google/gemini-cli` | run `gemini` in a terminal |
 
-> 뮤즈는 메타의 Muse Code CLI(`muse exec`)로 불러요. 데스크톱 앱 창은 직접 부를 수 없어서예요. Muse Code는 메타 쪽 요금(사용량 또는 Muse Code 요금제)이 따로 들 수 있어요.
+> Muse is called through Meta's Muse Code CLI (`muse exec`), because the desktop app's window can't be called directly. Meta may charge for Muse Code separately (by usage or with a Muse Code plan).
 
-## 설치 (윈도우)
+## Install (Windows)
 
-1. [Releases](../../releases)에서 `TowardVerity-…-x64.exe`를 받아 열어요. 관리자 권한 없이 내 계정에만 설치되고, 바탕 화면과 시작 메뉴에 아이콘이 생겨요.
-2. "Windows의 PC 보호" 창이 나오면 **추가 정보 → 실행**을 눌러요. (코드 서명 인증서를 받기 전까지 나올 수 있어요.)
-3. 그다음은 위의 맥 4번과 같아요. 다른 점은 아래 '윈도우에서 쓰기'에 있어요.
+1. Get `TowardVerity-…-x64.exe` from [Releases](../../releases) and open it. It installs for your account only, without administrator rights, and adds desktop and Start menu icons.
+2. If you see "Windows protected your PC", click **More info → Run anyway**. (This can show up until the app has a code signing certificate.)
+3. The rest is the same as step 4 for the Mac. The differences are under "On Windows" below.
 
-## 어떻게 굴러가나
+## How it works
 
-1. 내가 질문 → 켜 둔 AI들이 동시에 각자 첫 답을 내요. 서로의 답은 보기 전이라 생각이 섞이지 않아요.
-2. 이어서 서로 반응해요: 반박·보충·질문. 할 말 없으면 넘어가요. 같은 AI가 연달아 말하지는 않아요. 오류가 난 AI는 그 차례 동안 다시 부르지 않고, 로그인 오류면 다시 로그인할 때까지 빠져요.
-   - **주고받기**: 2·5·10번, 또는 **멈출 때까지** 고를 수 있어요. 토론 중에 바꿔도 바로 적용돼요. 멈출 때까지는 AI 사용량이 빨리 닳아서, 자리를 비워도 100번(`maxTurns`) 주고받으면 일단 멈춰요.
-   - **알아서 끝내기**(기본 켬): 다들 더 할 말이 없다고 넘기거나, 모두 동의하면 토론을 마쳐요. 누가 새 주장을 하면 처음부터 다시 세요.
-   - **■ 멈추기**(또는 Esc): 언제든 멈추고 내 말을 넣을 수 있어요.
-3. **AI가 먼저 질문** 버튼, 또는 "조용하면 AI가 먼저 묻기"를 켜 두면 AI가 의문을 먼저 던져요.
-4. 언제든 끼어들 수 있어요. 새로 말하면 진행 중이던 순서는 멈추고 내 말부터 다시 시작해요.
-5. 저장은 두 가지예요. **요약 저장**은 켜 둔 AI 하나가 중요한 것만(주제·참가자별 핵심 주장·합의한 점·남은 쟁점·결론) 추려서 .md로 저장하고, 안 되면 다음 AI에게 넘겨요. **전체 저장**은 대화 전체를 그대로 .md로 저장해요.
+1. You ask. Every AI that's on thinks at the same time and gives its first answer without seeing the others.
+2. Then they react to each other: they rebut, add to a point or ask about it, and skip when they have nothing to say. The same AI doesn't take two turns in a row, and an AI that gets asked by name answers next. If an AI fails, it sits out until your next message, and if its login ran out, until you log in again.
+   - **Back-and-forth**: 2, 5 or 10 turns, or **until I stop**. You can change it in the middle. "Until I stop" uses up your limits fast, so it pauses after 100 turns (`maxTurns`) in case you step away.
+   - **End on its own** (on by default): the discussion ends when nobody has more to say or everyone agrees. A new argument starts the count again.
+   - **■ Stop** (or Esc): stop any time and say something yourself.
+3. With **AI asks first**, or **If quiet, an AI asks**, an AI raises the question.
+4. You can jump in any time. The discussion picks up again from what you said.
+5. There are two ways to save. **Save summary** has one of the AIs write down only what matters (topic, each side's main claim, what was agreed, what's still open, conclusion) as a .md file. **Save all** writes the whole discussion to a .md file. **Image** makes a picture like the one above.
 
-## AI 추가·설정
+## Adding an AI and other settings
 
-**AI 연결 → 설정 파일 열기**를 누르면 `~/.toward-verity/agents.json`이 열려요. AI를 하나 더 붙이려면 이렇게 추가하고 **다시 찾기**:
+**AI setup → Open settings file** opens `~/.toward-verity/agents.json`. To add an AI, put this under `agents` and click **Rescan**:
 
 ```json
 {
   "id": "my-ai",
-  "name": "새 AI",
+  "name": "My AI",
   "color": "#e0569b",
   "cmd": "my-ai",
   "args": ["-p", "{prompt}"],
@@ -72,36 +74,36 @@
 }
 ```
 
-| 키 | 뜻 |
+| Key | Meaning |
 |---|---|
-| `cmd` | 실행할 명령 (PATH에 있거나 전체 경로) |
-| `args` | 인자. `{prompt}` 자리에 프롬프트가 들어가요 |
-| `promptVia` | `arg`(인자로) 또는 `stdin`(표준입력으로) |
-| `output` | `text` 또는 `json` |
-| `jsonField` | JSON일 때 답이 든 필드 (`result`, `response`, `a.b` 형식 가능) |
-| `enabled` | `false`면 꺼 둠 |
-| `names` | 언어별 이름 (`{ "ko": "클로드", "en": "Claude" }`) |
-| `defaultFamily` | 기본 모델이 같은 회사 것인 프로그램끼리 같은 값 (겹침 알림용) |
-| `install`, `login` | 설치·로그인 명령 (AI 연결 화면의 버튼이 터미널에서 실행) |
-| `modelArgs`, `modelsCmd`, `modelsInput`, `models` | 모델 인자(`{model}` 자리에 이름), 목록을 물어볼 명령, 그 명령의 표준 입력으로 보낼 글, 목록 앞에 붙일 이름 |
-| `model` | 고른 모델 (AI 연결 화면에서 바꾸면 여기에 저장) |
-| `env` | 이 AI를 실행할 때 더할 환경 변수 |
-| `status` | 로그인 상태 확인 명령. `{ "args": [...] }`면 종료 코드 0이 로그인, `jsonField`가 있으면 JSON의 그 값이 true여야 로그인 |
+| `cmd` | Command to run (on your PATH, or a full path) |
+| `args` | Arguments. `{prompt}` is replaced with the prompt |
+| `promptVia` | `arg` (as an argument) or `stdin` |
+| `output` | `text` or `json` |
+| `jsonField` | For JSON, the field that holds the answer (`result`, `response`, or a path like `a.b`) |
+| `enabled` | `false` turns it off |
+| `names` | Name per language (`{ "ko": "클로드", "en": "Claude" }`) |
+| `defaultFamily` | Same value for programs whose default models come from the same company (used for the "same model" notice) |
+| `install`, `login` | Install and login commands, run in a terminal by the buttons in AI setup |
+| `modelArgs`, `modelsCmd`, `modelsInput`, `models` | Model arguments (`{model}` is the name), the command that lists models, what to send to its standard input, and names to put at the top of the list |
+| `model` | The chosen model (saved here when you change it in AI setup) |
+| `env` | Extra environment variables for this AI |
+| `status` | Command that checks the login. With `{ "args": [...] }`, exit code 0 means logged in; with `jsonField`, that JSON value must be true |
 
-참가자 목록은 `participants`(예: `[{ "id": "claude", "program": "claude", "model": "opus" }]`), 언어는 `lang`(`ko`·`en`·`ja`·`zh`)에 저장돼요.
+Participants are saved in `participants` (for example `[{ "id": "claude", "program": "claude", "model": "opus" }]`) and the language in `lang` (`ko`, `en`, `ja`, `zh`).
 
-그 밖의 설정: `followUps`(답변 뒤 서로 주고받는 횟수, -1은 멈출 때까지), `autoEnd`(알아서 끝내기, 기본 true), `maxTurns`(멈출 때까지일 때 상한, 기본 100), `timeoutSec`(AI 한 명 대기 시간), `historyLimit`(프롬프트에 넣는 최근 대화 수. 처음 질문과 내 마지막 말은 늘 들어가요), `idleQuestionSec`(조용하면 먼저 묻기, 0이면 끔).
+Other settings: `followUps` (turns after the first answers, -1 for until you stop), `autoEnd` (end on its own, default true), `maxTurns` (limit for "until I stop", default 100), `timeoutSec` (how long to wait for one AI), `historyLimit` (how many recent messages go into the prompt; your first question and your last message are always included), `idleQuestionSec` (when an AI asks if it's quiet, 0 for off).
 
-## 지원 환경
+## Supported systems
 
-설치 파일은 macOS용(dmg)과 64비트 윈도우용(exe)을 버전마다 함께 만들어요. 어떤 AI가 그 컴퓨터에 없으면 '설치 필요'로만 보이고, 나머지 AI끼리 토론해요.
+Every version comes with a macOS dmg and a 64-bit Windows exe. An AI that isn't on your computer shows as "Not installed", and the others talk without it.
 
-## 윈도우에서 쓰기
+## On Windows
 
-- `claude.exe`나 npm으로 깐 `gemini.cmd`처럼 확장자가 붙은 명령을 PATH와 흔한 설치 폴더에서 찾아요.
-- **로그인**·**설치** 버튼은 새 명령 창(cmd)을 열어요.
-- 못 찾으면 명령 창에서 `where claude`로 나온 위치를 **AI 연결**에 붙여 넣으세요.
-- 소스에서 바로 켜려면 [Node.js](https://nodejs.org)(22 이상)와 [Git](https://git-scm.com)을 깔고 이렇게 해요:
+- The app finds commands with an extension, such as `claude.exe` or an npm-installed `gemini.cmd`, on your PATH and in the usual install folders.
+- **Log in** and **Install** open a new command window (cmd).
+- If an AI isn't found, run `where claude` in a command window and paste the path into **AI setup**.
+- To run from source, install [Node.js](https://nodejs.org) (22 or newer) and [Git](https://git-scm.com), then:
 
   ```
   git clone https://github.com/lagom777/toward-verity
@@ -109,32 +111,34 @@
   npx pnpm@10.28.0 install
   npx pnpm@10.28.0 app
   ```
-- 뮤즈: Muse 데스크톱 앱은 맥 전용이지만, 토론에 쓰는 Muse Code CLI는 메타가 윈도우도 지원해요. 설치 명령(`irm https://dev.meta.ai/install.ps1 | iex`)은 PowerShell용이라, **설치** 버튼은 PowerShell 창을 열어요.
+- Muse: the Muse desktop app is Mac only, but Meta supports the Muse Code CLI on Windows too. Its install command (`irm https://dev.meta.ai/install.ps1 | iex`) is for PowerShell, so **Install** opens a PowerShell window.
 
-## 비슷한 오픈소스와 다른 점
+## Similar open source projects
 
-- [AgentPipe](https://github.com/kevinelliott/agentpipe) (Go, MIT): 여러 CLI 에이전트를 한 방에서 대화시키는 터미널(TUI) 도구.
-- GPT Engage (Rust, MIT): Claude·Codex·Gemini CLI끼리 토론시키는 터미널 도구.
+- [AgentPipe](https://github.com/kevinelliott/agentpipe) (Go, MIT): a terminal (TUI) tool that puts several CLI agents in one conversation.
+- GPT Engage (Rust, MIT): a terminal tool where Claude, Codex and Gemini CLI debate.
 
-Toward Verity는 **사람이 끼는 채팅형 원탁**에 집중해요: 설치형 앱, 짧은 답 규칙, 서로 반박, AI가 먼저 묻기.
+Toward Verity is a **chat-style round table you sit at too**: an app you install, short answers, real pushback, and AIs that sometimes ask first.
 
-## 개발
+## Development
 
-[pnpm](https://pnpm.io)을 써요.
+It uses [pnpm](https://pnpm.io).
 
 ```bash
 pnpm install
-pnpm app:mock     # 가짜 AI 셋으로 앱 화면 보기 (AI 설치 없이)
-pnpm app          # 실제 AI로 앱 실행
-pnpm test         # 진행 규칙·CLI 실행·멈추기 테스트 (실제 AI 호출 없음)
-pnpm dist         # dist/에 설치 파일 만들기 (맥에서는 .dmg, 윈도우에서는 .exe)
-pnpm start        # 앱 없이 브라우저로: http://localhost:4747
+pnpm app:mock     # see the app with three fake AIs (nothing to install)
+pnpm app          # run it with real AIs
+pnpm test         # turn-taking, CLI and stop tests (no real AI calls)
+pnpm dist         # build installers into dist/ (.dmg on a Mac, .exe on Windows)
+pnpm start        # no app, in a browser: http://localhost:4747
 ```
 
-`v0.11.0` 같은 태그를 올리면 GitHub Actions가 맥용 dmg와 윈도우용 exe를 만들어, 둘 다 켜지는 걸 확인한 뒤 릴리스에 붙여요 (`.github/workflows/release.yml`). 태그 없이 손으로 돌리면 만들어서 켜 보기만 해요.
+Pushing a tag like `v0.11.0` makes GitHub Actions build the Mac dmg and the Windows exe, check that both open, and attach them to a release (`.github/workflows/release.yml`). Running it by hand without a tag only builds and opens them.
 
-구조: `electron/main.mjs`(맥 앱 창) · `src/server.js`(로컬 서버·SSE) · `src/roundtable.js`(누가 언제 말할지, 프롬프트) · `src/agents.js`(CLI 어댑터, 가짜 AI) · `src/participants.js`(참가자 = 프로그램 + 모델) · `public/i18n.js`(언어별 문구) · `public/`(화면).
+Layout: `electron/main.mjs` (app window) · `src/server.js` (local server, SSE) · `src/roundtable.js` (who speaks when, prompts) · `src/agents.js` (CLI adapter, fake AIs) · `src/participants.js` (participant = program + model) · `public/i18n.js` (text per language) · `public/` (the screen).
 
-## 라이선스
+Bug reports, ideas and pull requests are welcome, in English or Korean.
 
-MIT. Claude Code, Antigravity, Codex, Muse Code, Gemini CLI는 각 회사의 제품이고, 이 앱은 그 회사들이 만들거나 보증한 앱이 아니에요.
+## License
+
+MIT. Claude Code, Codex, Antigravity, Muse Code and Gemini CLI are products of their own companies. This app is not made or endorsed by them.

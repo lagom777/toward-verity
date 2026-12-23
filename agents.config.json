@@ -177,7 +177,6 @@
       ],
       "promptVia": "arg",
       "output": "text",
-      "enabled": false,
       "install": "npm install -g @openai/codex",
       "login": "codex login",
       "status": {

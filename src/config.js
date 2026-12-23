@@ -32,6 +32,7 @@ export function loadConfig() {
 
 const USER_TEMPLATE = {
   _설명: '여기 적은 값만 기본값 위에 덮어써요. AI 하나를 바꾸려면 agents에 { "id": "claude", "cmd": "/전체/경로/claude" }처럼 바꿀 것만 적으세요. 새 AI는 cmd·args까지 모두 적어요.',
+  _note: 'Only what you write here overrides the defaults. To change one AI, add just the changed values to agents, like { "id": "claude", "cmd": "/full/path/to/claude" }. A new AI needs everything, including cmd and args.',
   agents: [],
 };
 

@@ -122,6 +122,15 @@ export function cleanReply(text, agent) {
   return t;
 }
 
+/** 방금 한 말이 이름을 불러 물은 상대들. 예: "클로드, 왜 그렇게 봐요?" (묻는 문장에 나온 이름만 본다) */
+function askedIn(msg, others) {
+  if (msg?.role !== 'agent') return [];
+  const asks = msg.text.split(/(?<=[.!?])\s+|(?<=[。！？])|\n/).filter(s => /[?？]/.test(s)).join('\n');
+  const full = others.filter(a => asks.includes(a.name));
+  // "클로드(opus)"를 "클로드"라고만 부를 때도 있다.
+  return full.length ? full : others.filter(a => asks.includes(a.name.replace(/\(.*\)$/, '')));
+}
+
 function shuffle(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -183,7 +192,7 @@ export class Roundtable extends EventEmitter {
     // 첫 답은 모두 동시에 생각한다. 서로의 답을 보기 전에 각자 생각을 내고, 그다음에 차례로 토의한다.
     this.queue = [{ parallel: order.map(a => ({ agentId: a.id, task: 'answer' })) }];
     // 반응 차례는 미리 다 정하지 않고 하나씩 정한다 (중간에 횟수를 바꾸거나, 알아서 끝낼 수 있게).
-    this.follow = order.length >= 2 ? { prev: order[order.length - 1].id, i: 0, quiet: new Map() } : null;
+    this.follow = order.length >= 2 ? { prev: null, i: 0, quiet: new Map() } : null;
     this.pump();
   }
 
@@ -206,10 +215,12 @@ export class Roundtable extends EventEmitter {
     return n === Infinity ? this.maxTurns : n;
   }
 
-  /** 다음 반응 차례 하나. 같은 AI가 연달아 말하지 않게, 직전 발언자는 빼고 고른다. */
+  /** 다음 반응 차례 하나. 같은 AI가 연달아 말하지 않게 직전 발언자는 빼고, 이름을 불러 물은 상대가 있으면 그 AI로 고른다. */
   pickNext(pool, prev, i) {
-    const choices = pool.filter(a => a.id !== prev);
-    if (!choices.length) return null;
+    const others = pool.filter(a => a.id !== prev);
+    if (!others.length) return null;
+    const asked = askedIn(this.messages.at(-1), others);
+    const choices = asked.length ? asked : others;
     const pick = choices[Math.floor(Math.random() * choices.length)];
     return { agentId: pick.id, task: this.oppose && i === 0 ? 'oppose' : 'react', follow: true };
   }
@@ -243,7 +254,8 @@ export class Roundtable extends EventEmitter {
       this.follow = null;
       return null;
     }
-    const next = this.pickNext(pool, f.prev, f.i);
+    // 첫 답은 먼저 끝난 AI부터 뜨므로, 방금 누가 말했는지는 대화에서 본다.
+    const next = this.pickNext(pool, f.prev ?? this.messages.at(-1)?.agentId, f.i);
     if (!next) { this.follow = null; return null; }
     f.prev = next.agentId;
     f.i++;

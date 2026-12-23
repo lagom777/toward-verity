@@ -77,6 +77,12 @@ test('질문을 다 읽지 않고 끝나는 CLI가 있어도 앱은 죽지 않�
   await assert.rejects(runAgent(broken, '가'.repeat(100000)).promise, /broken install/);
 });
 
+test('아무 말 없이 실패한 CLI는 고른 언어로 종료 코드를 알려 준다', async () => {
+  const silent = { name: 'Claude', cmd: 'node', resolved: process.execPath, output: 'text', promptVia: 'stdin', args: ['-e', 'process.exitCode = 3'] };
+  await assert.rejects(runAgent(silent, 'q', { lang: 'en' }).promise, /^Error: Claude: exit code 3$/);
+  await assert.rejects(runAgent(silent, 'q', { lang: 'ko' }).promise, /^Error: Claude: 종료 코드 3$/);
+});
+
 test('명령이 너무 길어 실행하지 못해도 그 AI의 오류로 알려 준다', async () => {
   const agent = { name: '클로드', cmd: 'node', resolved: process.execPath, output: 'text', promptVia: 'arg', args: ['-e', '0', '{prompt}'] };
   const run = runAgent(agent, '가'.repeat(1000000)); // 여기서 던지면 토론이 멈춘 채로 남는다
@@ -114,6 +120,36 @@ test('반대 의견 넣기: 켜면 반응 차례의 첫 번째가 반대 과제�
   t.setOppose(false);
   t.followUps = 2;
   assert.deepEqual(t.planFollowUps(order).map(q => q.task), ['react', 'react']);
+});
+
+// 진행은 멈춰 두고, who가 text라고 말한 다음 누구 차례인지만 본다
+function nextAfter(agents, who, text) {
+  const t = new Roundtable({ agents, followUps: 5 });
+  t.pump = () => {};
+  t.userSays('질문');
+  const a = agents.find(x => x.id === who);
+  t.addMessage({ role: 'agent', agentId: a.id, name: a.name, text, kind: 'answer' });
+  return t.nextFollowUp().agentId;
+}
+const times = (n, f) => new Set(Array.from({ length: n }, f));
+
+test('첫 답이 어떤 순서로 끝나도, 방금 말한 AI가 바로 또 말하지 않는다', () => {
+  assert.deepEqual([...times(60, () => nextAfter(mocks(), 'mock-a', '제 생각은 이래요.'))].sort(), ['mock-b', 'mock-c']);
+});
+
+test('이름을 불러 물으면 그 AI가 다음에 답한다', () => {
+  const next = (text, agents = mocks(), who = 'mock-a') => [...times(40, () => nextAfter(agents, who, text))].sort();
+  assert.deepEqual(next('저는 달라요. 데카, 왜 그렇게 봐요?'), ['mock-b']);
+  assert.deepEqual(next('그 근거는 어디에 있나요, **니체**?'), ['mock-c']);
+  assert.deepEqual(next('데카 말은 맞아요. 그런데 니체는 뭘로 검증하나요?'), ['mock-c']); // 묻는 문장에 나온 이름만 본다
+  assert.deepEqual(next('근거는 어디에？데카는 맞아요。'), ['mock-b', 'mock-c']);              // 일본어·중국어 문장 부호로도 나눈다
+  assert.deepEqual(next('そうですか。데카、どう思いますか？'), ['mock-b']);
+  assert.deepEqual(next('데카 말이 맞아요. 사용자님은 어때요?'), ['mock-b', 'mock-c']);
+  assert.deepEqual(next('소크라의 생각은 이래요. 소크라답죠?'), ['mock-b', 'mock-c']);        // 자기 이름은 빼고 고른다
+  // 모델까지 고른 참가자: 이름이 다 나오면 그 참가자, 프로그램 이름만 나오면 그 프로그램 참가자 중 하나
+  const models = ['클로드(claude-opus-5.6)', '클로드(claude-haiku-5.5)', '코덱스', '안티그래비티'].map((name, i) => ({ ...mocks()[0], id: `p${i}`, name, available: true }));
+  assert.deepEqual(next('클로드(claude-haiku-5.5), 근거가 있나요?', models, 'p2'), ['p1']);
+  assert.deepEqual(next('클로드, 근거가 있나요?', models, 'p2'), ['p0', 'p1']);
 });
 
 test('AI가 먼저 질문하고, 멈추기는 남은 순서를 버린다', async () => {
