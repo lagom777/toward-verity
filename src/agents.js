@@ -317,9 +317,9 @@ function runMock(agent, prompt, lang = 'ko') {
 }
 
 export const MOCK_AGENTS = [
-  { id: 'mock-a', name: '소크라', names: { ko: '소크라', en: 'Socra', ja: 'ソクラ', zh: '苏格' }, color: '#d97757', mock: true },
-  { id: 'mock-b', name: '데카', names: { ko: '데카', en: 'Desca', ja: 'デカ', zh: '笛卡' }, color: '#4285f4', mock: true },
-  { id: 'mock-c', name: '니체', names: { ko: '니체', en: 'Nietz', ja: 'ニーチェ', zh: '尼采' }, color: '#8e6cf0', mock: true },
+  { id: 'mock-a', name: '클로드', names: { ko: '클로드', en: 'Claude', ja: 'クロード', zh: 'Claude' }, color: '#d97757', mock: true },
+  { id: 'mock-b', name: '안티그래비티', names: { ko: '안티그래비티', en: 'Antigravity', ja: 'アンチグラビティ', zh: 'Antigravity' }, color: '#4285f4', mock: true },
+  { id: 'mock-c', name: '코덱스', names: { ko: '코덱스', en: 'Codex', ja: 'コーデックス', zh: 'Codex' }, color: '#10a37f', mock: true },
 ];
 
 // ---- 로그인 상태 ----

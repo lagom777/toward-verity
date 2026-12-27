@@ -52,6 +52,8 @@ app.whenReady().then(async () => {
       { role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));
   }
+  // 아이콘으로 열면 LANG이 없어 언어가 영어로 잡힌다. 컴퓨터의 언어 설정을 대신 알려 준다.
+  process.env.VERITY_LANG ||= app.getPreferredSystemLanguages()[0] || '';
   server = await startServer({ port: 0, mock, log: () => {} });
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });

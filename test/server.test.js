@@ -25,17 +25,17 @@ test('언어·참가자 API', async () => {
   try {
     let s = await firstEvent(srv.url);
     assert.equal(s.lang, 'ko');
-    assert.deepEqual(s.participants.map(p => p.name), ['소크라', '데카', '니체']);
+    assert.deepEqual(s.participants.map(p => p.name), ['클로드', '안티그래비티', '코덱스']);
 
     await post(srv.url, '/api/lang', { lang: 'en' });
     s = await firstEvent(srv.url);
     assert.equal(s.lang, 'en');
-    assert.deepEqual(s.participants.map(p => p.name), ['Socra', 'Desca', 'Nietz']);
+    assert.deepEqual(s.participants.map(p => p.name), ['Claude', 'Antigravity', 'Codex']);
 
     // 같은 프로그램을 한 번 더 넣으면 알림(막지는 않음)
     const r = await post(srv.url, '/api/participants/add', { program: 'mock-a' });
     assert.equal(r.ok, true);
-    assert.match(r.warning, /Socra/);
+    assert.match(r.warning, /Claude/);
     s = await firstEvent(srv.url);
     assert.equal(s.participants.length, 4);
     assert.equal(s.participants[3].id, 'mock-a-2');

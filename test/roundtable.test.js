@@ -12,12 +12,12 @@ const mocks = () => MOCK_AGENTS.map(a => ({ ...a, available: true }));
 test('프롬프트에 규칙·과제·대화와 답할 언어가 들어간다', () => {
   const agents = mocks();
   const p = buildPrompt({ agent: agents[0], agents, task: 'react',
-    messages: [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '데카', text: '합의야' }] });
+    messages: [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '안티그래비티', text: '합의야' }] });
   assert.match(p, /1-3 sentences/);
   assert.match(p, /\[TASK:react\]/);
   assert.match(p, /\[User\] 진리란\?/);
-  assert.match(p, /\[데카\] 합의야/);
-  assert.match(p, /데카, 니체/);
+  assert.match(p, /\[안티그래비티\] 합의야/);
+  assert.match(p, /안티그래비티, 코덱스/);
   assert.match(p, /Reply in Korean/);
   assert.match(p, /진리가 뭘까/);
   const en = buildPrompt({ agent: agents[0], agents, task: 'start', messages: [], lang: 'en' });
@@ -28,7 +28,7 @@ test('프롬프트에 규칙·과제·대화와 답할 언어가 들어간다', 
 
 test('토론이 길어져도 처음 질문과 사용자의 마지막 말은 AI에게 보인다', () => {
   const agents = mocks();
-  const said = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ role: 'agent', name: '데카', text: `의견${from + i}.` }));
+  const said = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ role: 'agent', name: '안티그래비티', text: `의견${from + i}.` }));
   const ask = messages => buildPrompt({ agent: agents[0], agents, task: 'react', messages });
   const long = [{ role: 'user', text: '첫 질문?' }, ...said(40), { role: 'user', text: '조금 더 쉽게요.' }, ...said(40, 40)];
   const p = ask(long);
@@ -41,7 +41,7 @@ test('토론이 길어져도 처음 질문과 사용자의 마지막 말은 AI�
   assert.ok(!short.includes('earlier part omitted'));
   // 긴 글이 여러 개여도 윈도우의 명령 한 줄(32,767자)에 들어간다
   const huge = ask([{ role: 'user', text: '가'.repeat(10000) + '첫' }, ...said(3), { role: 'user', text: '나'.repeat(10000) + '끝' },
-    { role: 'agent', name: '데카', text: '다'.repeat(20000) }, ...said(3, 3)]);
+    { role: 'agent', name: '안티그래비티', text: '다'.repeat(20000) }, ...said(3, 3)]);
   assert.ok(huge.length < 31000 && huge.includes('첫') && huge.includes('끝') && huge.includes('의견5.'), String(huge.length));
 });
 
@@ -139,13 +139,13 @@ test('첫 답이 어떤 순서로 끝나도, 방금 말한 AI가 바로 또 말�
 
 test('이름을 불러 물으면 그 AI가 다음에 답한다', () => {
   const next = (text, agents = mocks(), who = 'mock-a') => [...times(40, () => nextAfter(agents, who, text))].sort();
-  assert.deepEqual(next('저는 달라요. 데카, 왜 그렇게 봐요?'), ['mock-b']);
-  assert.deepEqual(next('그 근거는 어디에 있나요, **니체**?'), ['mock-c']);
-  assert.deepEqual(next('데카 말은 맞아요. 그런데 니체는 뭘로 검증하나요?'), ['mock-c']); // 묻는 문장에 나온 이름만 본다
-  assert.deepEqual(next('근거는 어디에？데카는 맞아요。'), ['mock-b', 'mock-c']);              // 일본어·중국어 문장 부호로도 나눈다
-  assert.deepEqual(next('そうですか。데카、どう思いますか？'), ['mock-b']);
-  assert.deepEqual(next('데카 말이 맞아요. 사용자님은 어때요?'), ['mock-b', 'mock-c']);
-  assert.deepEqual(next('소크라의 생각은 이래요. 소크라답죠?'), ['mock-b', 'mock-c']);        // 자기 이름은 빼고 고른다
+  assert.deepEqual(next('저는 달라요. 안티그래비티, 왜 그렇게 봐요?'), ['mock-b']);
+  assert.deepEqual(next('그 근거는 어디에 있나요, **코덱스**?'), ['mock-c']);
+  assert.deepEqual(next('안티그래비티 말은 맞아요. 그런데 코덱스는 뭘로 검증하나요?'), ['mock-c']); // 묻는 문장에 나온 이름만 본다
+  assert.deepEqual(next('근거는 어디에？안티그래비티는 맞아요。'), ['mock-b', 'mock-c']);              // 일본어·중국어 문장 부호로도 나눈다
+  assert.deepEqual(next('そうですか。안티그래비티、どう思いますか？'), ['mock-b']);
+  assert.deepEqual(next('안티그래비티 말이 맞아요. 사용자님은 어때요?'), ['mock-b', 'mock-c']);
+  assert.deepEqual(next('클로드의 생각은 이래요. 클로드답죠?'), ['mock-b', 'mock-c']);        // 자기 이름은 빼고 고른다
   // 모델까지 고른 참가자: 이름이 다 나오면 그 참가자, 프로그램 이름만 나오면 그 프로그램 참가자 중 하나
   const models = ['클로드(claude-opus-5.6)', '클로드(claude-haiku-5.5)', '코덱스', '안티그래비티'].map((name, i) => ({ ...mocks()[0], id: `p${i}`, name, available: true }));
   assert.deepEqual(next('클로드(claude-haiku-5.5), 근거가 있나요?', models, 'p2'), ['p1']);
@@ -318,7 +318,7 @@ test('동의 규칙은 알아서 끝내기를 켠 반응 차례에만 들어간�
 
 // ---- 요약 저장 ----
 test('요약 지시문: 고른 언어의 제목 다섯 개, 존댓말, 긴 토론은 최근 것만', () => {
-  const msgs = [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '데카', text: '합의예요' }];
+  const msgs = [{ role: 'user', text: '진리란?' }, { role: 'agent', name: '안티그래비티', text: '합의예요' }];
   const ko = buildSummaryPrompt({ messages: msgs, lang: 'ko' });
   for (const h of ['## 주제', '## 참가자별 핵심 주장', '## 합의한 점', '## 남은 쟁점', '## 결론']) assert.ok(ko.includes(h), h);
   assert.match(ko, /\[TASK:summary\]/);
@@ -346,12 +346,12 @@ test('요약: 켜 둔 AI가 쓰고, 실패하면 다음 AI에게 넘기고, 다 
   const r = await t.summarize();
   assert.match(r.markdown, /^## 주제/);
   assert.match(r.markdown, /## 결론/);
-  assert.ok(['소크라', '데카', '니체'].includes(r.by));
+  assert.ok(['클로드', '안티그래비티', '코덱스'].includes(r.by));
 
   const broken = { id: 'bad', name: '고장', mock: true, mockFail: 'other', available: true };
   const t2 = new Roundtable({ agents: [broken, ...mocks().slice(0, 1)] });
   t2.addMessage({ role: 'user', text: '질문' });
-  assert.equal((await t2.summarize()).by, '소크라');
+  assert.equal((await t2.summarize()).by, '클로드');
 
   const t3 = new Roundtable({ agents: [{ ...broken }] });
   t3.addMessage({ role: 'user', text: '질문' });
